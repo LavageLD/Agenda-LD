@@ -26,7 +26,7 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;height:100dvh}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;inset:0}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -109,7 +109,7 @@ u.g{text-decoration:none;font-weight:700;color:#c58a00}
 .mc em{font-style:normal;font-size:11px;color:var(--mute)}
 
 /* barre du bas */
-nav{flex:none;display:grid;grid-template-columns:1fr 1fr 84px 1fr;align-items:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav{flex:none;background:var(--card);display:grid;grid-template-columns:1fr 1fr 84px 1fr;align-items:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
 nav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mute);padding:6px 0;min-height:52px;justify-content:center;border-radius:14px}
 nav button[aria-pressed=true]{color:var(--band);background:color-mix(in srgb,var(--accent) 18%,transparent)}
 :root:not([data-theme=light]) nav button[aria-pressed=true]{color:light-dark(var(--band),#9fd8ea)}
@@ -334,7 +334,7 @@ function showLogin(mode='in',err=''){const L=$('#login');L.hidden=false;
   let u=S.users.find(x=>(x.email||'').toLowerCase()===em);
   if(mode==='in'){if(!u||u.pass!==pw)return showLogin('in','Courriel ou mot de passe pas bon.');logIn(u.id)}
   else{if(u)return showLogin('up','Ce courriel a déjà un compte.');u={id:nid(),name:fd.get('name').trim()||'?',email:em,pass:pw,role:admins().length<2?'admin':'tech',prefs:{...PREF0}};S.users.push(u);logIn(u.id)}}}
-function logIn(id){S.me=id;save();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
+function logIn(id){const u=U(id);if(u.role!=='admin'&&admins().length<2&&S.users.indexOf(u)<2)u.role='admin';S.me=id;save();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
 
 /* ---- formulaire (ajout rapide) ---- */
 const panel=$('#panel'),sheet=$('#sheet');
