@@ -486,7 +486,8 @@ document.addEventListener('click',e=>{
  const cl=e.target.closest('.col');if(cl&&!isTech()){const r=cl.getBoundingClientRect(),ph=r.height/(H1-H0),y=e.clientY-r.top,h=Math.max(H0,Math.min(H1-1,H0+Math.floor(y/ph)));openForm(null,{date:cl.dataset.day,start:pad(h)+':00',end:pad(h+1)+':00'})}
 });
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.hidden)close()});
-{let y0=null;panel.addEventListener('touchstart',e=>{y0=panel.scrollTop<=0?e.touches[0].clientY:null},{passive:true});
+{let y0=null;// glisser pour fermer : seulement en attrapant la barre du haut
+ panel.addEventListener('touchstart',e=>{const t=e.touches[0];y0=(t.clientY-panel.getBoundingClientRect().top<56&&!e.target.closest('input,select,textarea,label,.xb'))?t.clientY:null},{passive:true});
  panel.addEventListener('touchend',e=>{if(y0!==null&&e.changedTouches[0].clientY-y0>90)close();y0=null},{passive:true})}
 async function boot(){
  const base='https://www.gstatic.com/firebasejs/'+FBV+'/firebase-';
