@@ -120,7 +120,8 @@ nav .plus{width:64px;height:64px;margin:-26px auto 0;border-radius:22px;backgrou
 .sheet{position:fixed;top:0;left:0;right:0;height:var(--appH,100%);z-index:10;display:flex;align-items:flex-end;justify-content:center}
 .scrim{position:absolute;inset:0;background:#0008}
 .panel{position:relative;background:var(--card);width:min(560px,100%);max-height:94dvh;overflow:auto;border-radius:22px 22px 0 0;padding:10px 16px calc(env(safe-area-inset-bottom) + 16px)}
-.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 12px}
+.xb{position:absolute;top:8px;right:8px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--mute);background:var(--bg);z-index:2}
+.grab{width:40px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 42px}
 @media(min-width:700px){.sheet{align-items:center}.panel{border-radius:22px}}
 .panel h2{margin:0 0 10px;font-size:22px}
 .fl{display:block;font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 6px}
@@ -332,7 +333,7 @@ function notify(to,pref,text,sub){if(to===S.me)return;const u=U(to);if(!u.prefs|
 const myN=()=>S.notifs.filter(n=>n.to===S.me).sort((a,b)=>b.at-a.at);
 function badge(){const n=myN().filter(x=>!x.read).length,b=$('#badge');b.hidden=!n;b.textContent=n>9?'9+':n}
 function openInbox(){const ns=myN();
- panel.innerHTML=`<div class=grab></div><h2>Notifications</h2>${ns.length?ns.map(n=>`<div class="nf${n.read?' rd':''}"><i class=dot></i><div><b>${esc(n.text)}</b><small>${esc(n.sub)}</small></div></div>`).join(''):'<p class=hint>Rien de nouveau.</p>'}
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>Notifications</h2>${ns.length?ns.map(n=>`<div class="nf${n.read?' rd':''}"><i class=dot></i><div><b>${esc(n.text)}</b><small>${esc(n.sub)}</small></div></div>`).join(''):'<p class=hint>Rien de nouveau.</p>'}
  <div class=acts><button class="btn pri" data-close>OK</button></div>`;
  db.readAll(ns);ns.forEach(n=>n.read=true);badge();sheet.hidden=false}
 
@@ -377,7 +378,7 @@ function openForm(it,pre={}){
  const has=id=>x.assignees.includes(id);
  const showMore=!isNew&&!!(x.loc||x.notes||x.phone||x.email);
  const t0=today(),t1=ymd(add(new Date(),1));
- panel.innerHTML=`<div class=grab></div><form id=f class="${x.type==='task'?'task-mode':''}">
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><form id=f class="${x.type==='task'?'task-mode':''}">
  ${x.source&&x.source!=='app'?`<p class=note>Importé de ${x.source==='jobber'?'Jobber':'Google Calendar'}.</p>`:''}
  <div class=seg2>${[['event','Événement'],['task','Tâche']].map(([v,l])=>`<label><input type=radio name=type value=${v} ${x.type===v?'checked':''}><span>${l}</span></label>`).join('')}</div>
  <input class="in big" id=fTitle name=title value="${esc(x.title)}" placeholder="C'est quoi ?" style="margin-top:12px" autocomplete=off required>
@@ -395,7 +396,7 @@ function openForm(it,pre={}){
   <div class=row><div><label class=fl for=fP>Téléphone</label><input class=in id=fP type=tel name=phone value="${esc(x.phone)}"></div><div><label class=fl for=fM>Courriel</label><input class=in id=fM type=email name=email value="${esc(x.email)}"></div></div>
   <label class=fl for=fN>Notes</label><textarea class=in id=fN name=notes>${esc(x.notes)}</textarea>
  </div>
- <div class=acts>${isNew?'':'<button type=button class="btn del" id=del>Supprimer</button>'}<button class="btn pri">${isNew?'Ajouter':'Enregistrer'}</button></div></form>`;
+ <div class=acts>${isNew?'<button type=button class=btn data-close>Annuler</button>':'<button type=button class="btn del" id=del>Supprimer</button>'}<button class="btn pri">${isNew?'Ajouter':'Enregistrer'}</button></div></form>`;
  sheet.hidden=false;
  const f=$('#f');
  f.addEventListener('change',e=>{const n=e.target.name;
@@ -422,7 +423,7 @@ function openDetail(it){
  const acts=[it.loc&&act('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(it.loc),'map','Itinéraire',it.loc),
   tel&&act('tel:'+tel,'call','Appeler',it.phone),tel&&act('sms:'+tel,'sms','Texter',''),
   it.email&&act('mailto:'+it.email,'mail','Courriel',it.email)].filter(Boolean);
- panel.innerHTML=`<div class=grab></div><div class="dt${perso(it)?' perso':''}" style="--c:${colorOf(it)}">${perso(it)?PB:''}<h2>${esc(it.title)}</h2>
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="dt${perso(it)?' perso':''}" style="--c:${colorOf(it)}">${perso(it)?PB:''}<h2>${esc(it.title)}</h2>
  <p class=hint>${it.type==='task'?'Tâche · ':''}${fmtS(disp(it))}${it.start?' · '+esc(it.start):''}${it.end?'–'+esc(it.end):''}${src?` · <u class="g${src==='Jobber'?' jb':''}">${src}</u>`:''}</p>
  <p class=who>${it.assignees.map(x=>`<span><i class=av>${esc(U(x).name[0])}</i>${esc(U(x).name)}</span>`).join('')}</p></div>
  ${acts.length?`<div class=acts2>${acts.join('')}</div>`:''}
@@ -432,7 +433,7 @@ function openDetail(it){
 
 const PREFS=[['assign','Quand on m’assigne quelque chose','Une tâche ou un événement créé pour moi'],['remind','Rappels','Avant mes événements et tâches'],['morning','Résumé du matin','Mes tâches pas faites, à 7 h'],['done','Quand une tâche est cochée','Par quelqu’un d’autre'],['jobber','Nouvelles jobs Jobber',''],['google','Nouvelles soumissions Google','']];
 function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
- panel.innerHTML=`<div class=grab></div><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')}</p>
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')}</p>
  <span class=fl>Mes notifications <span style="font-weight:500">— juste pour toi</span></span>
  <div>${PREFS.filter(([k])=>boss||!['jobber','google'].includes(k)).map(([k,l,d])=>`<label class=tg><span>${l}${d?`<small>${d}</small>`:''}</span><input type=checkbox data-pref="${k}" ${me.prefs[k]?'checked':''}></label>`).join('')}</div>
  <button class=btn id=tst style="margin-top:8px">Tester une notif</button>
@@ -485,6 +486,8 @@ document.addEventListener('click',e=>{
  const cl=e.target.closest('.col');if(cl&&!isTech()){const r=cl.getBoundingClientRect(),ph=r.height/(H1-H0),y=e.clientY-r.top,h=Math.max(H0,Math.min(H1-1,H0+Math.floor(y/ph)));openForm(null,{date:cl.dataset.day,start:pad(h)+':00',end:pad(h+1)+':00'})}
 });
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.hidden)close()});
+{let y0=null;panel.addEventListener('touchstart',e=>{y0=panel.scrollTop<=0?e.touches[0].clientY:null},{passive:true});
+ panel.addEventListener('touchend',e=>{if(y0!==null&&e.changedTouches[0].clientY-y0>90)close();y0=null},{passive:true})}
 async function boot(){
  const base='https://www.gstatic.com/firebasejs/'+FBV+'/firebase-';
  try{const [ap,au,fs]=await Promise.all(['app','auth','firestore'].map(m=>import(base+m+'.js')));
