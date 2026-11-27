@@ -240,17 +240,15 @@ const today=()=>ymd(new Date());
 const fmtS=ds=>{const d=parse(ds);return DOW[(d.getDay()+6)%7]+' '+d.getDate()+' '+MS[d.getMonth()]};
 let n0=0;const nid=()=>Date.now().toString(36)+(n0++);
 
-/* ---- données de démo ---- */
-const T=new Date(),D=n=>ymd(add(T,n));
-const both=['dan','louka'];
+/* ---- état ---- */
 const PREF0={assign:true,remind:true,morning:true,done:false,jobber:true,google:true};
-const seed=()=>({me:null,users:[],items:[],notifs:[]});
+const FBV='13.4.0',CFG={apiKey:"AIzaSyDG4T5XCNj6UHz008k1Q49GQfDw3M99PWw",authDomain:"agenda-ld-bfbd3.firebaseapp.com",projectId:"agenda-ld-bfbd3",storageBucket:"agenda-ld-bfbd3.firebasestorage.app",messagingSenderId:"964867571638",appId:"1:964867571638:web:7886c195d271a328814b17"};
+let FB=null; // Firebase (vraie app) — sinon mode local (aperçu)
 const KEY='agenda-ld-v1';
-let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
-if(!S||!Array.isArray(S.items))S=seed();
-S.notifs=S.notifs||[];S.users.forEach(u=>u.prefs={...PREF0,...u.prefs});
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-let view=S.view||'day',cur=new Date(),tOpen=false;
+let S={me:null,users:[],items:[],notifs:[]};
+const saveLocal=()=>{if(FB)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const lsGet=k=>{try{return localStorage.getItem(k)}catch(e){return null}},lsSet=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+let view=lsGet('ald-view')||'day',cur=new Date(),tOpen=false;
 
 /* ---- logique ---- */
 const U=id=>S.users.find(u=>u.id===id)||{id,name:'?',role:'tech'};
@@ -312,31 +310,59 @@ function render(){
  $('#app').innerHTML=view==='day'?dayView():view==='week'?weekView():monthView();
 }
 
+/* ---- couche données : Firebase ou local ---- */
+const fail=e=>{console.error(e);toast('Pas sauvegardé — vérifie ta connexion')};
+const withTech=o=>({...o,hasTech:o.assignees.some(x=>U(x).role==='tech'),updatedAt:Date.now()});
+const db={
+ create(o){const x=withTech({source:'app',done:false,doneOn:null,createdBy:S.me,...o});
+  if(FB){const r=FB.fs.doc(FB.fs.collection(FB.db,'items'));FB.fs.setDoc(r,x).catch(fail)}else{S.items.push({id:nid(),...x});saveLocal();render()}},
+ update(it,o){const x=withTech(o);if(FB)FB.fs.updateDoc(FB.fs.doc(FB.db,'items',it.id),x).catch(fail);else{Object.assign(it,x);saveLocal();render()}},
+ remove(it){if(FB)FB.fs.deleteDoc(FB.fs.doc(FB.db,'items',it.id)).catch(fail);else{S.items=S.items.filter(i=>i!==it);saveLocal();render()}},
+ done(it,v){const x={done:v,doneOn:v?today():null,updatedAt:Date.now()};if(FB)FB.fs.updateDoc(FB.fs.doc(FB.db,'items',it.id),x).catch(fail);else{Object.assign(it,x);saveLocal();render()}},
+ user(id,patch){if(FB)FB.fs.updateDoc(FB.fs.doc(FB.db,'users',id),patch).catch(fail);else{Object.assign(U(id),patch);saveLocal();render()}},
+ notif(n){if(FB)FB.fs.addDoc(FB.fs.collection(FB.db,'notifs'),n).catch(console.error);else{S.notifs.unshift({id:nid(),...n});saveLocal()}},
+ readAll(ns){if(FB){const b=FB.fs.writeBatch(FB.db);ns.filter(n=>!n.read).forEach(n=>b.update(FB.fs.doc(FB.db,'notifs',n.id),{read:true}));b.commit().catch(console.error)}else{ns.forEach(n=>n.read=true);saveLocal()}}
+};
+
 /* ---- notifs : chacun gère les siennes ---- */
 function notify(to,pref,text,sub){if(to===S.me)return;const u=U(to);if(!u.prefs||!u.prefs[pref])return;
- S.notifs.unshift({id:nid(),to,text,sub,at:Date.now(),read:false});S.notifs=S.notifs.slice(0,200)}
-const myN=()=>S.notifs.filter(n=>n.to===S.me);
+ db.notif({to,from:S.me,text,sub,at:Date.now(),read:false})}
+const myN=()=>S.notifs.filter(n=>n.to===S.me).sort((a,b)=>b.at-a.at);
 function badge(){const n=myN().filter(x=>!x.read).length,b=$('#badge');b.hidden=!n;b.textContent=n>9?'9+':n}
 function openInbox(){const ns=myN();
  panel.innerHTML=`<div class=grab></div><h2>Notifications</h2>${ns.length?ns.map(n=>`<div class="nf${n.read?' rd':''}"><i class=dot></i><div><b>${esc(n.text)}</b><small>${esc(n.sub)}</small></div></div>`).join(''):'<p class=hint>Rien de nouveau.</p>'}
  <div class=acts><button class="btn pri" data-close>OK</button></div>`;
- ns.forEach(n=>n.read=true);save();badge();sheet.hidden=false}
+ db.readAll(ns);ns.forEach(n=>n.read=true);badge();sheet.hidden=false}
 
 /* ---- connexion ---- */
-function showLogin(mode='in',err=''){const L=$('#login');L.hidden=false;
+const AUTHERR={'auth/invalid-credential':'Courriel ou mot de passe pas bon.','auth/wrong-password':'Mot de passe pas bon.','auth/user-not-found':'Aucun compte avec ce courriel.','auth/email-already-in-use':'Ce courriel a déjà un compte. Connecte-toi.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/invalid-email':'Courriel pas valide.','auth/network-request-failed':'Pas de connexion internet.','auth/too-many-requests':'Trop d’essais. Attends un peu.'};
+function showLogin(mode='in',err='',em=''){const L=$('#login');L.hidden=false;
  L.innerHTML=`<form class=lg id=lgF><h1>Agenda LD</h1><p>${mode==='in'?'Connecte-toi une fois, tu restes connecté.':'Crée ton compte en 10 secondes.'}</p>
  ${mode==='up'?'<input class=in name=name placeholder="Ton prénom" autocomplete=given-name required>':''}
- <input class=in name=email type=email placeholder="Courriel" autocomplete=email required>
- <input class=in name=pass type=password placeholder="Mot de passe" autocomplete="${mode==='in'?'current-password':'new-password'}" required minlength=4>
+ <input class=in name=email type=email placeholder="Courriel" autocomplete=email required value="${esc(em)}">
+ <input class=in name=pass type=password placeholder="Mot de passe" autocomplete="${mode==='in'?'current-password':'new-password'}" required minlength=6>
  <p class=err>${esc(err)}</p>
- <button class="btn pri">${mode==='in'?'Se connecter':'Créer mon compte'}</button>
- <button type=button class=sw id=swB>${mode==='in'?'Pas de compte ? Créer un compte':'J’ai déjà un compte'}</button></form>`;
- $('#swB').onclick=()=>showLogin(mode==='in'?'up':'in');
- $('#lgF').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target),em=fd.get('email').trim().toLowerCase(),pw=fd.get('pass');
-  let u=S.users.find(x=>(x.email||'').toLowerCase()===em);
-  if(mode==='in'){if(!u)return showLogin('up','Aucun compte avec ce courriel sur ce cell. Crée-le ici.');if(u.pass!==pw)return showLogin('in','Mot de passe pas bon.');logIn(u.id)}
-  else{if(u)return showLogin('up','Ce courriel a déjà un compte.');u={id:nid(),name:fd.get('name').trim()||'?',email:em,pass:pw,role:admins().length<2?'admin':'tech',prefs:{...PREF0}};S.users.push(u);logIn(u.id)}}}
-function logIn(id){const u=U(id);if(u.role!=='admin'&&admins().length<2&&S.users.indexOf(u)<2)u.role='admin';S.me=id;save();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
+ <button class="btn pri" id=lgB>${mode==='in'?'Se connecter':'Créer mon compte'}</button>
+ <button type=button class=sw id=swB>${mode==='in'?'Pas de compte ? Créer un compte':'J’ai déjà un compte'}</button>
+ ${mode==='in'&&FB?'<button type=button class=sw id=fgB style="margin-top:0">Mot de passe oublié ?</button>':''}</form>`;
+ $('#swB').onclick=()=>showLogin(mode==='in'?'up':'in','',$('[name=email]').value);
+ const fg=$('#fgB');if(fg)fg.onclick=async()=>{const e=$('[name=email]').value.trim();if(!e)return showLogin('in','Écris ton courriel d’abord.');
+  try{await FB.au.sendPasswordResetEmail(FB.auth,e);showLogin('in','Courriel envoyé pour changer ton mot de passe.',e)}catch(x){showLogin('in',AUTHERR[x.code]||'Erreur.',e)}};
+ $('#lgF').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target),em=fd.get('email').trim().toLowerCase(),pw=fd.get('pass'),name=(fd.get('name')||'').trim()||'?';
+  $('#lgB').disabled=true;$('#lgB').textContent='Un instant…';
+  try{if(mode==='in')await signIn(em,pw);else await signUp(name,em,pw)}
+  catch(x){console.error(x);showLogin(mode,x.msg||AUTHERR[x.code]||'Erreur : '+(x.code||x.message),em)}}}
+async function signIn(em,pw){
+ if(FB)return FB.au.signInWithEmailAndPassword(FB.auth,em,pw);
+ const u=S.users.find(x=>x.email===em);if(!u)throw{msg:'Aucun compte avec ce courriel.'};if(u.pass!==pw)throw{code:'auth/wrong-password'};logIn(u.id)}
+async function signUp(name,em,pw){
+ if(!FB){if(S.users.some(x=>x.email===em))throw{code:'auth/email-already-in-use'};const u={id:nid(),name,email:em,pass:pw,role:admins().length<2?'admin':'tech',prefs:{...PREF0}};S.users.push(u);return logIn(u.id)}
+ const {fs}=FB,cred=await FB.au.createUserWithEmailAndPassword(FB.auth,em,pw),uid=cred.user.uid;let role='tech';
+ // les 2 premiers comptes = patrons
+ try{await fs.runTransaction(FB.db,async tx=>{const r=fs.doc(FB.db,'meta','admins'),d=await tx.get(r),uids=d.exists()?d.data().uids:[];if(uids.length<2){tx.set(r,{uids:[...uids,uid]});role='admin'}})}catch(x){console.error(x);role='tech'}
+ await fs.setDoc(fs.doc(FB.db,'users',uid),{name,email:em,role,prefs:PREF0,createdAt:Date.now()})}
+function logOut(){if(FB)FB.au.signOut(FB.auth);else{S.me=null;saveLocal();showLogin()}}
+function logIn(id){S.me=id;saveLocal();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
 
 /* ---- formulaire (ajout rapide) ---- */
 const panel=$('#panel'),sheet=$('#sheet');
@@ -376,13 +402,13 @@ function openForm(it,pre={}){
   if(n==='start'&&f.start.value&&!f.end.value){const m=toMin(f.start.value)+60;f.end.value=pad(Math.min(23,Math.floor(m/60)))+':'+pad(m%60)}
 });
  $('#moreB').onclick=()=>{$('#moreB').hidden=true;$('#moreP').hidden=false};
- const del=$('#del');if(del)del.onclick=()=>{if(del.dataset.ok){S.items=S.items.filter(i=>i!==it);save();close();render();toast('Supprimé')}else{del.dataset.ok=1;del.textContent='Sûr ?'}};
+ const del=$('#del');if(del)del.onclick=()=>{if(del.dataset.ok){db.remove(it);close();toast('Supprimé')}else{del.dataset.ok=1;del.textContent='Sûr ?'}};
  f.onsubmit=e=>{e.preventDefault();const fd=new FormData(f),type=fd.get('type'),as=fd.getAll('as');
   if(!as.length){toast('Choisis au moins une personne');return}
   const o={type,title:fd.get('title').trim()||'Sans titre',date:fd.get('date'),start:fd.get('start')||'',end:type==='event'?fd.get('end')||'':'',assignees:as,reminder:fd.get('reminder'),loc:fd.get('loc').trim(),phone:fd.get('phone').trim(),email:fd.get('email').trim(),notes:fd.get('notes').trim()};
-  if(isNew){S.items.push({id:nid(),source:'app',done:false,doneOn:null,createdBy:S.me,...o});as.forEach(x=>notify(x,'assign',o.title,`Nouvel${type==='task'?'le tâche':' événement'} de ${U(S.me).name} · ${fmtS(o.date)}${o.start?' · '+o.start:''}`))}
-  else{const added=as.filter(x=>!it.assignees.includes(x));Object.assign(it,o);added.forEach(x=>notify(x,'assign',o.title,`${U(S.me).name} t’a ajouté · ${fmtS(o.date)}`))}
-  save();close();render();
+  if(isNew){db.create(o);as.forEach(x=>notify(x,'assign',o.title,`Nouvel${type==='task'?'le tâche':' événement'} de ${U(S.me).name} · ${fmtS(o.date)}${o.start?' · '+o.start:''}`))}
+  else{as.filter(x=>!it.assignees.includes(x)).forEach(x=>notify(x,'assign',o.title,`${U(S.me).name} t’a ajouté · ${fmtS(o.date)}`));db.update(it,o)}
+  close();
   toast(visible({assignees:as})?(isNew?'Ajouté':'Enregistré'):'Visible seulement pour '+as.map(i=>U(i).name).join(', '))};
  if(isNew)setTimeout(()=>$('#fTitle').focus(),60)}
 
@@ -417,11 +443,11 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=card><h4>Jobber <span class=status>Pas connecté</span></h4><p>Les jobs planifiées dans Jobber s'ajoutent toutes seules, avec les techs assignés dans Jobber, l'adresse et les coordonnées du client.</p></div>`:''}
  <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>`;
  sheet.hidden=false;
- panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;save()});
- panel.querySelectorAll('[data-name]').forEach(i=>i.oninput=()=>{U(i.dataset.name).name=i.value||'?';save();render()});
- panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>{U(i.dataset.role).role=i.value;save();render()});
+ panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;db.user(me.id,{prefs:me.prefs})});
+ panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
+ panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
  $('#tst').onclick=()=>{close();toast('Test : ta notif marche',true)};
- $('#out').onclick=()=>{S.me=null;save();close();showLogin()};
+ $('#out').onclick=()=>{close();logOut()};
 }
 
 /* ---- rappels (simulation dans l'app) ---- */
@@ -439,7 +465,7 @@ let tt;function toast(msg,bell){const el=$('#toast');el.innerHTML=(bell?'<svg wi
 const step=dir=>{cur=view==='day'?add(cur,dir):view==='week'?add(cur,7*dir):new Date(cur.getFullYear(),cur.getMonth()+dir,1);render()};
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
 $('#ttlB').onclick=()=>{cur=new Date();render()};
-$('#nav').onclick=e=>{const b=e.target.closest('[data-v]');if(b){view=b.dataset.v;S.view=view;save();render()}};
+$('#nav').onclick=e=>{const b=e.target.closest('[data-v]');if(b){view=b.dataset.v;lsSet('ald-view',view);render()}};
 $('#meBtn').onclick=openSettings;$('#bellB').onclick=openInbox;
 $('#fab').onclick=()=>openForm(null);
 // swipe gauche/droite = jour/semaine/mois suivant
@@ -448,7 +474,7 @@ app.addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.cli
 app.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5&&Date.now()-st<600)step(dx<0?1:-1)},{passive:true});
 document.addEventListener('click',e=>{
  if(e.target.closest('#tbar')){tOpen=!tOpen;render();return}
- const c=e.target.closest('[data-chk]');if(c){const it=S.items.find(i=>i.id===c.dataset.chk);if(it){it.done=!it.done;it.doneOn=it.done?today():null;if(it.done)it.assignees.forEach(x=>notify(x,'done',it.title,`Cochée par ${U(S.me).name}`));save();if(!sheet.hidden)close();render();badge();toast(it.done?'Fait ✓':'Remise à faire')}return}
+ const c=e.target.closest('[data-chk]');if(c){const it=S.items.find(i=>i.id===c.dataset.chk);if(it){const v=!it.done;if(v)it.assignees.forEach(x=>notify(x,'done',it.title,`Cochée par ${U(S.me).name}`));db.done(it,v);if(!sheet.hidden)close();toast(v?'Fait ✓':'Remise à faire')}return}
  if(e.target.closest('[data-close]')){close();return}
  const o=e.target.closest('[data-open]');if(o){const it=S.items.find(i=>i.id===o.dataset.open);if(it)openDetail(it);return}
  const ed=e.target.closest('[data-edit]');if(ed){const it=S.items.find(i=>i.id===ed.dataset.edit);if(it)openForm(it);return}
@@ -456,7 +482,38 @@ document.addEventListener('click',e=>{
  const cl=e.target.closest('.col');if(cl&&!isTech()){const r=cl.getBoundingClientRect(),ph=r.height/(H1-H0),y=e.clientY-r.top,h=Math.max(H0,Math.min(H1-1,H0+Math.floor(y/ph)));openForm(null,{date:cl.dataset.day,start:pad(h)+':00',end:pad(h+1)+':00'})}
 });
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!sheet.hidden)close()});
-if(S.me&&S.users.some(u=>u.id===S.me))logIn(S.me);else showLogin();
+async function boot(){
+ const base='https://www.gstatic.com/firebasejs/'+FBV+'/firebase-';
+ try{const [ap,au,fs]=await Promise.all(['app','auth','firestore'].map(m=>import(base+m+'.js')));
+  const app=ap.initializeApp(CFG);
+  FB={au,fs,auth:au.getAuth(app),db:fs.initializeFirestore(app,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})};
+ }catch(e){console.warn('Firebase indisponible — mode local',e);FB=null}
+ if(!FB){try{const L=JSON.parse(lsGet(KEY));if(L&&Array.isArray(L.items))S=L}catch(e){}
+  S.notifs=S.notifs||[];S.users.forEach(u=>u.prefs={...PREF0,...u.prefs});
+  if(S.me&&S.users.some(u=>u.id===S.me))logIn(S.me);else showLogin();return}
+ const {fs}=FB;let subs=[],started=false,role=null,nReady=false;const parts={};
+ const stop=()=>{subs.forEach(f=>f());subs=[];started=false;role=null;nReady=false;for(const k in parts)delete parts[k]};
+ const err=e=>{console.error(e);toast('Accès refusé à la base de données')};
+ const merge=()=>{const m=new Map();Object.values(parts).forEach(a=>a.forEach(x=>m.set(x.id,x)));S.items=[...m.values()];render()};
+ const sub=(k,q)=>subs.push(fs.onSnapshot(q,sn=>{parts[k]=sn.docs.map(d=>({id:d.id,...d.data()}));merge()},err));
+ FB.au.onAuthStateChanged(FB.auth,user=>{stop();S={me:null,users:[],items:[],notifs:[]};
+  if(!user){showLogin();return}
+  S.me=user.uid;
+  subs.push(fs.onSnapshot(fs.collection(FB.db,'users'),sn=>{
+   S.users=sn.docs.map(d=>{const x=d.data();return{id:d.id,...x,prefs:{...PREF0,...x.prefs}}});
+   const me=S.users.find(u=>u.id===S.me);if(!me)return; // compte en création
+   if(started&&role!==me.role){location.reload();return}
+   if(!started){started=true;role=me.role;
+    sub('mine',fs.query(fs.collection(FB.db,'items'),fs.where('assignees','array-contains',S.me)));
+    if(role==='admin')sub('tech',fs.query(fs.collection(FB.db,'items'),fs.where('hasTech','==',true)));
+    subs.push(fs.onSnapshot(fs.query(fs.collection(FB.db,'notifs'),fs.where('to','==',S.me)),sn=>{
+     S.notifs=sn.docs.map(d=>({id:d.id,...d.data()}));
+     if(nReady)sn.docChanges().forEach(c=>{const n=c.doc.data();if(c.type==='added'&&!n.read&&!c.doc.metadata.hasPendingWrites)toast(n.text,true)});
+     else{const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),600)}
+     nReady=true;badge()},err));
+    $('#login').hidden=true}
+   render()},err))})}
+render();boot();
 setInterval(checkRem,30000);setTimeout(checkRem,1500);
 }
 </script>

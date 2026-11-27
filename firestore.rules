@@ -1,0 +1,44 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    // Les 2 premiers comptes deviennent patrons
+    match /meta/admins {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.uids == [request.auth.uid];
+      allow update: if signedIn() && resource.data.uids.size() < 2
+        && request.resource.data.uids == resource.data.uids.concat([request.auth.uid]);
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.auth.uid == uid
+        && (request.resource.data.role == 'tech'
+          || (request.resource.data.role == 'admin'
+            && request.auth.uid in get(/databases/$(database)/documents/meta/admins).data.uids));
+      allow update: if isAdmin()
+        || (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+    }
+
+    // Chacun voit ce qui lui est assigné; les patrons voient aussi toutes les jobs des techs
+    match /items/{id} {
+      allow read: if signedIn() && (request.auth.uid in resource.data.assignees
+        || (isAdmin() && resource.data.hasTech == true));
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (request.auth.uid in resource.data.assignees
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['done', 'doneOn', 'updatedAt']));
+    }
+
+    match /notifs/{id} {
+      allow create: if signedIn() && request.resource.data.from == request.auth.uid;
+      allow read, update, delete: if signedIn() && resource.data.to == request.auth.uid;
+    }
+  }
+}
