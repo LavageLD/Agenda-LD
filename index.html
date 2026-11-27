@@ -433,7 +433,7 @@ function openDetail(it){
 
 const PREFS=[['assign','Quand on m’assigne quelque chose','Une tâche ou un événement créé pour moi'],['remind','Rappels','Avant mes événements et tâches'],['morning','Résumé du matin','Mes tâches pas faites, à 7 h'],['done','Quand une tâche est cochée','Par quelqu’un d’autre'],['jobber','Nouvelles jobs Jobber',''],['google','Nouvelles soumissions Google','']];
 function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
- panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')}</p>
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')} · ${FB?'<b style="color:#0f8a7e">En ligne ✓</b>':'<b style="color:var(--late)">Mode local (pas synchronisé)</b>'} · ${S.users.length} compte${S.users.length>1?'s':''}</p>
  <span class=fl>Mes notifications <span style="font-weight:500">— juste pour toi</span></span>
  <div>${PREFS.filter(([k])=>boss||!['jobber','google'].includes(k)).map(([k,l,d])=>`<label class=tg><span>${l}${d?`<small>${d}</small>`:''}</span><input type=checkbox data-pref="${k}" ${me.prefs[k]?'checked':''}></label>`).join('')}</div>
  <button class=btn id=tst style="margin-top:8px">Tester une notif</button>
