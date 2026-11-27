@@ -26,7 +26,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;inset:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;top:0;left:0;right:0;height:var(--appH,100%)}
+html{background:var(--card)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -154,7 +155,7 @@ form.task-mode .ev-only{display:none}
 u.g.jb{color:#2f8a5a}
 .ib{width:42px}
 .bell{position:relative}.bell i{position:absolute;top:6px;right:5px;min-width:18px;height:18px;border-radius:9px;background:var(--late);color:#fff;font:700 11px/18px Figtree,sans-serif;font-style:normal;text-align:center;padding:0 4px}
-#login{position:fixed;inset:0;z-index:30;background:var(--band);color:#fff;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px}
+#login{position:fixed;top:0;left:0;right:0;height:var(--appH,100%);z-index:30;background:var(--band);color:#fff;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px}
 .lg{width:min(400px,100%)}
 .lg h1{font-size:40px;line-height:1.05;margin:0 0 6px;font-weight:800}
 .lg>p{color:#9fd8ea;margin:0 0 24px}
@@ -222,6 +223,7 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 
 <script>
 {
+const fitH=()=>{if(navigator.standalone)document.documentElement.style.setProperty('--appH',Math.max(innerHeight,screen.height)+'px')};fitH();addEventListener('resize',fitH);addEventListener('orientationchange',()=>setTimeout(fitH,300));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -332,7 +334,7 @@ function showLogin(mode='in',err=''){const L=$('#login');L.hidden=false;
  $('#swB').onclick=()=>showLogin(mode==='in'?'up':'in');
  $('#lgF').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target),em=fd.get('email').trim().toLowerCase(),pw=fd.get('pass');
   let u=S.users.find(x=>(x.email||'').toLowerCase()===em);
-  if(mode==='in'){if(!u||u.pass!==pw)return showLogin('in','Courriel ou mot de passe pas bon.');logIn(u.id)}
+  if(mode==='in'){if(!u)return showLogin('up','Aucun compte avec ce courriel sur ce cell. Crée-le ici.');if(u.pass!==pw)return showLogin('in','Mot de passe pas bon.');logIn(u.id)}
   else{if(u)return showLogin('up','Ce courriel a déjà un compte.');u={id:nid(),name:fd.get('name').trim()||'?',email:em,pass:pw,role:admins().length<2?'admin':'tech',prefs:{...PREF0}};S.users.push(u);logIn(u.id)}}}
 function logIn(id){const u=U(id);if(u.role!=='admin'&&admins().length<2&&S.users.indexOf(u)<2)u.role='admin';S.me=id;save();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
 
