@@ -26,8 +26,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;top:0;left:0;right:0;height:var(--appH,100%)}
-html{background:var(--card)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Figtree,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;position:fixed;inset:0}
+html{background:var(--card)}html.lgn{background:var(--band)}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none;padding:0}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -117,7 +117,7 @@ nav button[aria-pressed=true]{color:var(--band);background:color-mix(in srgb,var
 nav .plus{width:64px;height:64px;margin:-26px auto 0;border-radius:22px;background:var(--accent);color:#06222c;box-shadow:0 8px 22px #0b3a4a55;min-height:0}
 
 /* feuille */
-.sheet{position:fixed;top:0;left:0;right:0;height:var(--appH,100%);z-index:10;display:flex;align-items:flex-end;justify-content:center}
+.sheet{position:fixed;inset:0;z-index:10;display:flex;align-items:flex-end;justify-content:center}
 .scrim{position:absolute;inset:0;background:#0008}
 .panel{position:relative;background:var(--card);width:min(560px,100%);max-height:94dvh;overflow:auto;border-radius:22px 22px 0 0;padding:10px 16px calc(env(safe-area-inset-bottom) + 16px)}
 .xb{position:absolute;top:8px;right:8px;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:var(--mute);background:var(--bg);z-index:2}
@@ -158,7 +158,7 @@ form.task-mode .ev-only{display:none}
 u.g.jb{color:#2f8a5a}
 .ib{width:42px}
 .bell{position:relative}.bell i{position:absolute;top:6px;right:5px;min-width:18px;height:18px;border-radius:9px;background:var(--late);color:#fff;font:700 11px/18px Figtree,sans-serif;font-style:normal;text-align:center;padding:0 4px}
-#login{position:fixed;top:0;left:0;right:0;height:var(--appH,100%);z-index:30;background:var(--band);color:#fff;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px}
+#login{position:fixed;inset:0;z-index:30;background:var(--band);color:#fff;overflow:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 24px) 20px 24px}
 .lg{width:min(400px,100%)}
 .lg h1{font-size:40px;line-height:1.05;margin:0 0 6px;font-weight:800}
 .lg>p{color:#9fd8ea;margin:0 0 24px}
@@ -226,7 +226,6 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 
 <script>
 {
-const fitH=()=>{if(navigator.standalone)document.documentElement.style.setProperty('--appH',Math.max(innerHeight,screen.height)+'px')};fitH();addEventListener('resize',fitH);addEventListener('orientationchange',()=>setTimeout(fitH,300));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -339,7 +338,7 @@ function openInbox(){const ns=myN();
 
 /* ---- connexion ---- */
 const AUTHERR={'auth/invalid-credential':'Courriel ou mot de passe pas bon.','auth/wrong-password':'Mot de passe pas bon.','auth/user-not-found':'Aucun compte avec ce courriel.','auth/email-already-in-use':'Ce courriel a déjà un compte. Connecte-toi.','auth/weak-password':'Mot de passe trop court (6 caractères minimum).','auth/invalid-email':'Courriel pas valide.','auth/network-request-failed':'Pas de connexion internet.','auth/too-many-requests':'Trop d’essais. Attends un peu.'};
-function showLogin(mode='in',err='',em=''){const L=$('#login');L.hidden=false;
+function showLogin(mode='in',err='',em=''){const L=$('#login');L.hidden=false;document.documentElement.classList.add('lgn');
  L.innerHTML=`<form class=lg id=lgF><h1>Agenda LD</h1><p>${mode==='in'?'Connecte-toi une fois, tu restes connecté.':'Crée ton compte en 10 secondes.'}</p>
  ${mode==='up'?'<input class=in name=name placeholder="Ton prénom" autocomplete=given-name required>':''}
  <input class=in name=email type=email placeholder="Courriel" autocomplete=email required value="${esc(em)}">
@@ -365,7 +364,7 @@ async function signUp(name,em,pw){
  try{await fs.runTransaction(FB.db,async tx=>{const r=fs.doc(FB.db,'meta','admins'),d=await tx.get(r),uids=d.exists()?d.data().uids:[];if(uids.length<2){tx.set(r,{uids:[...uids,uid]});role='admin'}})}catch(x){console.error(x);role='tech'}
  await fs.setDoc(fs.doc(FB.db,'users',uid),{name,email:em,role,prefs:PREF0,createdAt:Date.now()})}
 function logOut(){if(FB)FB.au.signOut(FB.auth);else{S.me=null;saveLocal();showLogin()}}
-function logIn(id){S.me=id;saveLocal();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
+function logIn(id){S.me=id;saveLocal();($('#login').hidden=true,document.documentElement.classList.remove('lgn'));render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
 
 /* ---- formulaire (ajout rapide) ---- */
 const panel=$('#panel'),sheet=$('#sheet');
@@ -518,7 +517,7 @@ async function boot(){
      if(nReady)sn.docChanges().forEach(c=>{const n=c.doc.data();if(c.type==='added'&&!n.read&&!c.doc.metadata.hasPendingWrites)toast(n.text,true)});
      else{const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),600)}
      nReady=true;badge()},err));
-    $('#login').hidden=true}
+    ($('#login').hidden=true,document.documentElement.classList.remove('lgn'))}
    render()},err))})}
 render();boot();
 setInterval(checkRem,30000);setTimeout(checkRem,1500);
