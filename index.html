@@ -242,27 +242,8 @@ let n0=0;const nid=()=>Date.now().toString(36)+(n0++);
 const T=new Date(),D=n=>ymd(add(T,n));
 const both=['dan','louka'];
 const PREF0={assign:true,remind:true,morning:true,done:false,jobber:true,google:true};
-const seed=()=>({me:null,
- users:[{id:'dan',name:'Danick',role:'admin',email:'danick@lavageld.com'},{id:'louka',name:'Louka',role:'admin',email:'louka@lavageld.com'},{id:'sam',name:'Samuel',role:'tech',email:'samuel@lavageld.com'},{id:'jer',name:'Jérémy',role:'tech',email:'jeremy@lavageld.com'}].map(u=>({pass:'demo',prefs:{...PREF0},...u})),
- notifs:[{id:'n1',to:'dan',text:'Envoyer la facture à Francine',sub:'Nouvelle tâche de Louka · aujourd’hui',at:Date.now()-600000,read:false}],
- items:[
- {type:'event',title:'Soumission — Mme Tremblay',loc:'125 rue Valois, Vaudreuil-Dorion, QC',phone:'514-555-0142',email:'tremblay@exemple.com',date:D(0),start:'10:00',end:'10:45',assignees:both,source:'google',reminder:'60'},
- {type:'event',title:'Installation C9 — Famille Roy',loc:'1450 ch. Sainte-Angélique, Saint-Lazare, QC',phone:'450-555-0188',email:'roy@exemple.com',date:D(0),start:'13:00',end:'16:00',assignees:['sam'],source:'jobber',reminder:'eve',notes:'Façade + 2 arbres. Code de porte garage : demander au client.'},
- {type:'event',title:'Lavage vitres — M. Lefebvre',loc:'52 av. Elm, Beaconsfield, QC',phone:'514-555-0119',date:D(1),start:'08:00',end:'12:00',assignees:['jer','sam'],source:'jobber',reminder:'eve'},
- {type:'event',title:'Soumission — Toiture, Hudson',loc:'Hudson, QC',phone:'450-555-0161',date:D(1),start:'13:30',end:'14:15',assignees:both,source:'google',reminder:'60'},
- {type:'event',title:'Barbier',date:D(2),start:'17:30',end:'18:15',assignees:['dan'],reminder:'60'},
- {type:'event',title:'Soumission — C9 Noël, Pincourt',date:D(3),start:'16:00',end:'16:30',assignees:both,source:'google',reminder:'60'},
- {type:'event',title:'Rencontre comptable',date:D(4),start:'09:00',end:'10:00',assignees:['louka'],reminder:'60'},
- {type:'event',title:'Soumission — Pavé uni, Île-Perrot',date:D(-2),start:'11:00',end:'11:45',assignees:both,source:'google',reminder:'60'},
- {type:'task',title:'Envoyer la facture à Francine',date:D(0),assignees:both,createdBy:'louka',reminder:'morning'},
- {type:'task',title:'Rappeler M. Gagnon pour la facture',date:D(-2),assignees:both,reminder:'morning'},
- {type:'task',title:'Commander les clips C9',date:D(-1),assignees:both,reminder:'morning'},
- {type:'task',title:'Charger la remorque — échelles + rallonges',date:D(0),start:'07:30',assignees:['sam'],reminder:'0'},
- {type:'task',title:'Publier la vidéo TikTok',date:D(0),assignees:['dan'],reminder:'morning',done:true,doneOn:D(0)},
- {type:'task',title:'Suivi des soumissions de la semaine',date:D(4),assignees:both,reminder:'morning'},
- {type:'task',title:'Démonter les lumières — Kirkland',date:D(5),assignees:['jer'],reminder:'morning'}
- ].map(x=>({id:nid(),start:'',end:'',notes:'',loc:'',phone:'',email:'',done:false,doneOn:null,source:'app',reminder:'none',...x}))});
-const KEY='agenda-ld-proto-5';
+const seed=()=>({me:null,users:[],items:[],notifs:[]});
+const KEY='agenda-ld-v1';
 let S=null;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}
 if(!S||!Array.isArray(S.items))S=seed();
 S.notifs=S.notifs||[];S.users.forEach(u=>u.prefs={...PREF0,...u.prefs});
@@ -347,14 +328,12 @@ function showLogin(mode='in',err=''){const L=$('#login');L.hidden=false;
  <input class=in name=pass type=password placeholder="Mot de passe" autocomplete="${mode==='in'?'current-password':'new-password'}" required minlength=4>
  <p class=err>${esc(err)}</p>
  <button class="btn pri">${mode==='in'?'Se connecter':'Créer mon compte'}</button>
- <button type=button class=sw id=swB>${mode==='in'?'Pas de compte ? Créer un compte':'J’ai déjà un compte'}</button>
- <div class=demo>Démo — entre direct dans un compte :<div class=opts>${S.users.map(u=>`<button type=button data-demo="${esc(u.id)}">${esc(u.name)}</button>`).join('')}</div></div></form>`;
+ <button type=button class=sw id=swB>${mode==='in'?'Pas de compte ? Créer un compte':'J’ai déjà un compte'}</button></form>`;
  $('#swB').onclick=()=>showLogin(mode==='in'?'up':'in');
- L.querySelectorAll('[data-demo]').forEach(b=>b.onclick=()=>logIn(b.dataset.demo));
  $('#lgF').onsubmit=e=>{e.preventDefault();const fd=new FormData(e.target),em=fd.get('email').trim().toLowerCase(),pw=fd.get('pass');
   let u=S.users.find(x=>(x.email||'').toLowerCase()===em);
   if(mode==='in'){if(!u||u.pass!==pw)return showLogin('in','Courriel ou mot de passe pas bon.');logIn(u.id)}
-  else{if(u)return showLogin('up','Ce courriel a déjà un compte.');u={id:nid(),name:fd.get('name').trim()||'?',email:em,pass:pw,role:'tech',prefs:{...PREF0}};S.users.push(u);logIn(u.id)}}}
+  else{if(u)return showLogin('up','Ce courriel a déjà un compte.');u={id:nid(),name:fd.get('name').trim()||'?',email:em,pass:pw,role:admins().length<2?'admin':'tech',prefs:{...PREF0}};S.users.push(u);logIn(u.id)}}}
 function logIn(id){S.me=id;save();$('#login').hidden=true;render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
 
 /* ---- formulaire (ajout rapide) ---- */
@@ -428,21 +407,20 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <button class=btn id=tst style="margin-top:8px">Tester une notif</button>
  ${boss?`<span class=fl>Équipe</span>
  <div class=team>${S.users.map(u=>`<input class=in data-name="${esc(u.id)}" value="${esc(u.name)}" aria-label="Nom"><select class=in data-role="${esc(u.id)}" style="width:auto" ${u.id===S.me?'disabled':''}><option value=admin ${u.role==='admin'?'selected':''}>Patron</option><option value=tech ${u.role==='tech'?'selected':''}>Tech</option></select>`).join('')}</div>
- <p class=hint>Un nouveau compte arrive comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
+ <p class=hint>Les 2 premiers comptes sont Patrons, les suivants arrivent comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
  <span class=fl>Couleurs</span>
  <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}<span><u class=g>Google</u>&nbsp;/&nbsp;<u class="g jb">Jobber</u>&nbsp;= importé</span></div>
  <span class=fl>Connexions</span>
  <div class=card><h4>Google Calendar <span class=status>Pas connecté</span></h4><p>Les soumissions s'importent toutes seules dès qu'elles sont créées, pour vous deux.</p></div>
  <div class=card><h4>Jobber <span class=status>Pas connecté</span></h4><p>Les jobs planifiées dans Jobber s'ajoutent toutes seules, avec les techs assignés dans Jobber, l'adresse et les coordonnées du client.</p></div>`:''}
- <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>
- <button class=sw id=reset style="color:var(--mute);margin-top:12px;min-height:44px;width:100%">Remettre la démo à zéro</button>`;
+ <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>`;
  sheet.hidden=false;
  panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;save()});
  panel.querySelectorAll('[data-name]').forEach(i=>i.oninput=()=>{U(i.dataset.name).name=i.value||'?';save();render()});
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>{U(i.dataset.role).role=i.value;save();render()});
- $('#tst').onclick=()=>{close();toast('Envoyer la facture à Francine',true)};
+ $('#tst').onclick=()=>{close();toast('Test : ta notif marche',true)};
  $('#out').onclick=()=>{S.me=null;save();close();showLogin()};
- $('#reset').onclick=()=>{S=seed();save();close();showLogin();toast('Démo remise à zéro')}}
+}
 
 /* ---- rappels (simulation dans l'app) ---- */
 const fired=new Set();
