@@ -189,6 +189,9 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 .pb{display:inline-flex;align-items:center;gap:3px;font-style:normal;font-size:10.5px;font-weight:800;color:#fff;background:var(--c);border-radius:6px;padding:1px 5px;margin-right:5px;vertical-align:1px}
 .dt .pb{margin-bottom:4px}
 .dt.perso{border-left-width:8px}
+#pushB{flex:none;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;background:color-mix(in srgb,var(--accent) 20%,var(--card));font-size:14px;font-weight:600}
+#pushB span{flex:1}#pushB button{min-height:40px;padding:0 14px;border-radius:12px;font-weight:700}
+#pushOn{background:var(--accent);color:#06222c}#pushNo{color:var(--mute);padding:0 8px!important}
 .card{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:8px}
 .card h4{margin:0 0 4px;font-size:16px}
 .card p{margin:0;font-size:14px;color:var(--mute)}
@@ -213,6 +216,7 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
   <button class="ib bell" id="bellB" aria-label="Notifications"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><i id="badge" hidden></i></button>
   <button class="me" id="meBtn" aria-label="Réglages"></button>
 </header>
+<div id="pushB" hidden><span>Active les notifs sur ce cell pour ne rien manquer.</span><button id="pushOn">Activer</button><button id="pushNo" aria-label="Plus tard">✕</button></div>
 <div id="app"></div>
 <nav id="nav">
   <button data-v="day"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/><path d="M10 14h4" stroke-width="3" stroke-linecap="round"/></svg>Jour</button>
@@ -247,6 +251,7 @@ let n0=0;const nid=()=>Date.now().toString(36)+(n0++);
 
 /* ---- état ---- */
 const PREF0={assign:true,remind:true,morning:true,done:false,jobber:true,google:true};
+const VAPID='BCL3qiu0czoBYzpuDl4lIwvTwN-3hpAF-ESmnCzED4_JhMm8LMIJkRCgvAiihAdUWHHU7d6eGUsK7mU9ctlbmSQ';
 const FBV='13.4.0',CFG={apiKey:"AIzaSyDG4T5XCNj6UHz008k1Q49GQfDw3M99PWw",authDomain:"agenda-ld-bfbd3.firebaseapp.com",projectId:"agenda-ld-bfbd3",storageBucket:"agenda-ld-bfbd3.firebasestorage.app",messagingSenderId:"964867571638",appId:"1:964867571638:web:7886c195d271a328814b17"};
 let FB=null; // Firebase (vraie app) — sinon mode local (aperçu)
 const KEY='agenda-ld-v1';
@@ -310,7 +315,7 @@ function render(){
  $('#ttl').textContent=title();
  const now=isNow();$('#sub').textContent=now?(view==='day'?"Aujourd'hui":view==='week'?'Cette semaine':'Ce mois-ci'):"↩ Toucher pour revenir à aujourd'hui";
  document.querySelectorAll('#nav [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
- $('#meBtn').textContent=U(S.me).name[0];badge();
+ $('#meBtn').textContent=U(S.me).name[0];badge();pushUI();
  $('#fab').style.visibility=isTech()?'hidden':'visible';
  $('#app').innerHTML=view==='day'?dayView():view==='week'?weekView():monthView();
 }
@@ -328,6 +333,21 @@ const db={
  notif(n){if(FB)FB.fs.addDoc(FB.fs.collection(FB.db,'notifs'),n).catch(console.error);else{S.notifs.unshift({id:nid(),...n});saveLocal()}},
  readAll(ns){if(FB){const b=FB.fs.writeBatch(FB.db);ns.filter(n=>!n.read).forEach(n=>b.update(FB.fs.doc(FB.db,'notifs',n.id),{read:true}));b.commit().catch(console.error)}else{ns.forEach(n=>n.read=true);saveLocal()}}
 };
+
+/* ---- notifs push (app fermée) ---- */
+const canPush=()=>!!(FB&&FB.messaging&&'Notification' in window);
+async function saveToken(){const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js',{scope:'./'});
+ const token=await FB.msg.getToken(FB.messaging,{vapidKey:VAPID,serviceWorkerRegistration:reg});
+ if(token)await FB.fs.setDoc(FB.fs.doc(FB.db,'users',S.me,'tokens',token),{token,at:Date.now(),ua:navigator.userAgent.slice(0,120)});return token}
+async function enablePush(){
+ if(!canPush()){toast(navigator.standalone===false?'Installe l’app sur ton écran d’accueil d’abord':'Les notifs marchent pas sur cet appareil');return}
+ const perm=await Notification.requestPermission();
+ if(perm!=='granted'){toast('Notifs refusées. Active-les dans Réglages > Notifications > Agenda LD');pushUI();return}
+ try{await saveToken();toast('Notifs activées sur ce cell ✓')}catch(e){console.error(e);toast('Erreur en activant les notifs')}
+ pushUI()}
+function pushUI(){const b=$('#pushB');b.hidden=!(S.me&&canPush()&&Notification.permission==='default'&&!lsGet('ald-push-later'))}
+$('#pushOn').onclick=enablePush;
+$('#pushNo').onclick=()=>{lsSet('ald-push-later','1');pushUI()};
 
 /* ---- notifs : chacun gère les siennes ---- */
 function notify(to,pref,text,sub){if(to===S.me)return;const u=U(to);if(!u.prefs||!u.prefs[pref])return;
@@ -438,7 +458,9 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')} · ${FB?'<b style="color:#0f8a7e">En ligne ✓</b>':'<b style="color:var(--late)">Mode local (pas synchronisé)</b>'} · ${S.users.length} compte${S.users.length>1?'s':''}</p>
  <span class=fl>Mes notifications <span style="font-weight:500">— juste pour toi</span></span>
  <div>${PREFS.filter(([k])=>boss||!['jobber','google'].includes(k)).map(([k,l,d])=>`<label class=tg><span>${l}${d?`<small>${d}</small>`:''}</span><input type=checkbox data-pref="${k}" ${me.prefs[k]?'checked':''}></label>`).join('')}</div>
- <button class=btn id=tst style="margin-top:8px">Tester une notif</button>
+ <div class=card style="margin-top:8px"><h4>Sur ce cell <span class=status>${canPush()?(Notification.permission==='granted'?'Activées ✓':Notification.permission==='denied'?'Bloquées':'Pas activées'):'Pas dispo'}</span></h4>
+ <p>${canPush()?(Notification.permission==='denied'?'Débloque-les dans Réglages iPhone > Notifications > Agenda LD.':'Pour recevoir les notifs même quand l’app est fermée.'):'Ouvre l’app depuis ton écran d’accueil pour activer les notifs.'}</p>
+ <div class=acts style="margin-top:10px">${canPush()&&Notification.permission!=='granted'&&Notification.permission!=='denied'?'<button class="btn pri" id=pOn>Activer</button>':''}<button class=btn id=tst>Tester une notif</button></div></div>
  ${boss?`<span class=fl>Équipe</span>
  <div class=team>${S.users.map(u=>`<input class=in data-name="${esc(u.id)}" value="${esc(u.name)}" aria-label="Nom"><select class=in data-role="${esc(u.id)}" style="width:auto" ${u.id===S.me?'disabled':''}><option value=admin ${u.role==='admin'?'selected':''}>Patron</option><option value=tech ${u.role==='tech'?'selected':''}>Tech</option></select>`).join('')}</div>
  <p class=hint>Les 2 premiers comptes sont Patrons, les suivants arrivent comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
@@ -452,7 +474,8 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;db.user(me.id,{prefs:me.prefs})});
  panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
- $('#tst').onclick=()=>{close();toast('Test : ta notif marche',true)};
+ $('#tst').onclick=()=>{close();if(FB)db.notif({to:S.me,from:S.me,text:'Test : ta notif marche ✓',sub:'Agenda LD',at:Date.now(),read:true});toast('Test envoyé — ferme l’app pour voir la notif',true)};
+ const pOn=$('#pOn');if(pOn)pOn.onclick=()=>{close();enablePush()};
  $('#out').onclick=()=>{close();logOut()};
 }
 
@@ -496,6 +519,7 @@ async function boot(){
  try{const [ap,au,fs]=await Promise.all(['app','auth','firestore'].map(m=>import(base+m+'.js')));
   const app=ap.initializeApp(CFG);
   FB={au,fs,auth:au.getAuth(app),db:fs.initializeFirestore(app,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})};
+  try{const msg=await import(base+'messaging.js');if('serviceWorker' in navigator&&await msg.isSupported()){FB.msg=msg;FB.messaging=msg.getMessaging(app)}}catch(e){console.warn('Notifs push indisponibles',e)}
  }catch(e){console.warn('Firebase indisponible — mode local',e);FB=null}
  if(!FB){try{const L=JSON.parse(lsGet(KEY));if(L&&Array.isArray(L.items))S=L}catch(e){}
   S.notifs=S.notifs||[];S.users.forEach(u=>u.prefs={...PREF0,...u.prefs});
@@ -520,6 +544,7 @@ async function boot(){
      if(nReady)sn.docChanges().forEach(c=>{const n=c.doc.data();if(c.type==='added'&&!n.read&&!c.doc.metadata.hasPendingWrites)toast(n.text,true)});
      else{const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),600)}
      nReady=true;badge()},err));
+    if(canPush()&&Notification.permission==='granted')saveToken().catch(console.error);
     ($('#login').hidden=true,document.documentElement.classList.remove('lgn'))}
    render()},err))})}
 render();boot();

@@ -24,6 +24,10 @@ service cloud.firestore {
             && request.auth.uid in get(/databases/$(database)/documents/meta/admins).data.uids));
       allow update: if isAdmin()
         || (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+      // les cells de chacun (pour les notifs)
+      match /tokens/{t} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
     }
 
     // Chacun voit ce qui lui est assigné; les patrons voient aussi toutes les jobs des techs
