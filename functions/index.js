@@ -405,9 +405,10 @@ function family(n) {
   if (/soffite|fascia|goutti/.test(x)) return 'Soffites, fascias et gouttières';
   if (/sable|polym/.test(x)) return 'Sable polymère';
   if (/pav[eé]|interlock|uni/.test(x)) return 'Pavé uni';
-  if (/toit|roof/.test(x)) return 'Toiture';
   if (/rev[eê]tement|soft|siding|bois|cladding/.test(x)) return 'Softwash revêtement';
-  return 'Autres';
+  // pas reconnu : on garde le vrai nom de la ligne Jobber
+  const raw = String(n || '').trim().replace(/\s+/g, ' ');
+  return raw ? raw.slice(0, 40) : 'Autres';
 }
 
 // calcule les ventes de jobs créées entre deux dates et réécrit ces journées-là
@@ -454,7 +455,9 @@ async function syncStats() {
   if (!token) return;
   statsBusy = true;
   try {
-    const now = new Date(), { ymd } = local(), st = (await db.doc('meta/statsStatus').get()).data() || {};
+    const now = new Date(), { ymd } = local();
+    let st = (await db.doc('meta/statsStatus').get()).data() || {};
+    if (st.ver !== 2) { st = {}; await db.doc('meta/statsStatus').set({ ver: 2, backfilled: false, backfillTo: null }, { merge: true }); }
     await sStatus({ running: true });
     // 1) les 45 derniers jours, à chaque fois
     const recentStart = new Date(+now - 45 * 864e5);
