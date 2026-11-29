@@ -22,7 +22,7 @@
 --bg:light-dark(#f4f7f8,#0c1417);--card:light-dark(#ffffff,#152126);--ink:light-dark(#0f2026,#e6eff1);
 --mute:light-dark(#5b6d73,#8ea2a8);--line:light-dark(#e2e8ea,#223137);--band:light-dark(#0b3a4a,#0a2630);
 --accent:#22b8e0;--late:#e5484d;
---c-both:#1d8fd1;--c-me:#0f8a7e;--c-part:#8a63d2;--c-tech:#e8743b;--c-jobber:#2e9e5b}
+--c-both:#1d8fd1;--c-me:#0f8a7e;--c-part:#8a63d2;--c-tech:#e8743b;--c-jobber:#2e9e5b;--c-google:#2f5fd0}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -58,7 +58,7 @@ background:color-mix(in srgb,var(--c) 20%,var(--card));border-left:3px solid var
 .ev.sm{display:flex;align-items:center}
 .ev.grp{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px}.ev.grp b{font-size:15px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--c);color:#fff;margin-top:2px}.ev.grp span{display:block!important;font-size:9.5px;white-space:normal;line-height:1.1;color:var(--ink);overflow:hidden}.ev.sm span{margin-left:8px;flex:none}
 .ev span{color:var(--mute);font-size:11.5px;white-space:nowrap}
-u.g{text-decoration:none;font-weight:700;color:#c58a00}
+u.g{text-decoration:none;font-weight:700;color:var(--c-google)}
 .now{position:absolute;left:0;right:0;height:2px;background:var(--late);z-index:2;pointer-events:none}
 .now::before{content:"";position:absolute;left:-5px;top:-4px;width:10px;height:10px;border-radius:50%;background:var(--late)}
 
@@ -272,10 +272,10 @@ const visible=it=>it.assignees.includes(S.me)||(!isTech()&&it.assignees.some(x=>
 // tâche pas cochée = reste sur aujourd'hui tant qu'elle n'est pas faite
 const disp=it=>{if(it.type!=='task')return it.date;if(it.done)return it.doneOn||it.date;const t=today();return it.date<t?t:it.date};
 const on=ds=>S.items.filter(it=>visible(it)&&disp(it)===ds).sort((a,b)=>(a.done-b.done)||(a.start||'99').localeCompare(b.start||'99'));
-const colorOf=it=>{if(it.source==='jobber')return'var(--c-jobber)';const a=admins().map(u=>u.id).filter(x=>it.assignees.includes(x));
+const colorOf=it=>{if(it.source==='jobber')return'var(--c-jobber)';if(it.source==='google')return'var(--c-google)';const a=admins().map(u=>u.id).filter(x=>it.assignees.includes(x));
  if(a.length>=2)return'var(--c-both)';if(a.length===1)return a[0]===admins()[0]?.id?'var(--c-me)':'var(--c-part)';return'var(--c-tech)'};
 const av=it=>it.assignees.map(x=>`<i class=av title="${esc(U(x).name)}">${esc(U(x).name[0])}</i>`).join('');
-const perso=it=>it.source!=='jobber'&&it.assignees.length===1&&U(it.assignees[0]).role==='admin';
+const perso=it=>(!it.source||it.source==='app')&&it.assignees.length===1&&U(it.assignees[0]).role==='admin';
 const PB='<em class=pb><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Perso</em>';
 const late=it=>it.type==='task'&&!it.done&&it.date<today();
 const G=it=>it.source==='google'?' · <u class=g>Google</u>':it.source==='jobber'?' · <u class="g jb">Jobber</u>':'';
@@ -359,6 +359,22 @@ async function jobberCard(){const st=$('#jbSt'),tx=$('#jbTx'),b=$('#jbB');if(!st
   tx.textContent=j.err?'Erreur : '+j.err:`${j.count??0} visite${j.count>1?'s':''} synchronisée${j.count>1?'s':''}${ago?` · vérifié il y a ${ago} min`:''}.`;
  }catch(e){st.textContent='Pas connecté'}}
 if(location.hash==='#jobber-ok'){history.replaceState(null,'',location.pathname);setTimeout(()=>toast('Jobber connecté ✓ — tes jobs arrivent'),800)}
+
+/* ---- Google Calendar ---- */
+async function googleCard(){const st=$('#gSt'),tx=$('#gTx'),inp=$('#gUrl'),b=$('#gB');if(!st)return;
+ if(!FB){st.textContent='Pas dispo ici';b.hidden=true;inp.hidden=true;return}
+ b.onclick=async()=>{const u=inp.value.trim();
+  if(!/^(https|webcal):\/\/calendar\.google\.com\/calendar\/ical\/.+\.ics$/i.test(u)){toast('Ce lien-là marche pas. Prends l’adresse SECRÈTE iCal (finit par .ics)');return}
+  b.disabled=true;b.textContent='Un instant…';
+  try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','gcal'),{url:u,at:Date.now(),by:S.me});toast('Google connecté ✓ — tes événements arrivent');inp.value='';setTimeout(googleCard,6000)}catch(e){console.error(e);toast('Erreur — réessaie')}
+  b.disabled=false;b.textContent='Connecter'};
+ try{const [c,d]=await Promise.all([FB.fs.getDoc(FB.fs.doc(FB.db,'meta','gcal')),FB.fs.getDoc(FB.fs.doc(FB.db,'meta','gcalStatus'))]);
+  const on=c.exists()&&c.data().url,j=d.exists()?d.data():{};
+  if(!on){st.textContent='Pas connecté';return}
+  st.textContent=j.err?'Erreur':'Connecté ✓';b.textContent='Changer le lien';inp.placeholder='Nouveau lien (optionnel)';$('#gHow').hidden=true;
+  const ago=j.at?Math.max(1,Math.round((Date.now()-j.at)/60000)):null;
+  tx.textContent=j.err?'Erreur : '+j.err:j.count!=null?`${j.count} événement${j.count>1?'s':''} synchronisé${j.count>1?'s':''}${ago?` · vérifié il y a ${ago} min`:''}.`:'Première synchro en cours…';
+ }catch(e){st.textContent='Pas connecté'}}
 
 /* ---- notifs push (app fermée) ---- */
 const canPush=()=>!!(FB&&FB.messaging&&'Notification' in window);
@@ -493,16 +509,19 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=team>${S.users.map(u=>`<input class=in data-name="${esc(u.id)}" value="${esc(u.name)}" aria-label="Nom"><select class=in data-role="${esc(u.id)}" style="width:auto" ${u.id===S.me?'disabled':''}><option value=admin ${u.role==='admin'?'selected':''}>Patron</option><option value=tech ${u.role==='tech'?'selected':''}>Tech</option></select>`).join('')}</div>
  <p class=hint>Les 2 premiers comptes sont Patrons, les suivants arrivent comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
  <span class=fl>Couleurs</span>
- <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech'],['Jobber','jobber']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}<span><u class=g>Google</u>&nbsp;/&nbsp;<u class="g jb">Jobber</u>&nbsp;= importé</span></div>
+ <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech'],['Jobber','jobber'],['Google','google']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}</div>
  <span class=fl>Connexions</span>
- <div class=card><h4>Google Calendar <span class=status>Pas connecté</span></h4><p>Les soumissions s'importent toutes seules dès qu'elles sont créées, pour vous deux.</p></div>
+ <div class=card><h4>Google Calendar <span class=status id=gSt>…</span></h4><p id=gTx>Les événements de ton agenda Google (soumissions) arrivent en bleu, pour vous deux.</p>
+ <details id=gHow style="margin-top:8px;font-size:14px"><summary style="cursor:pointer;font-weight:600;min-height:32px">Où trouver le lien ?</summary><p style="margin:6px 0 0">Sur ordi : Google Agenda → ⚙ Paramètres → à gauche, clique ton agenda → descends à <b>Adresse secrète au format iCal</b> → copie. Il finit par <b>basic.ics</b>.</p></details>
+ <input class=in id=gUrl placeholder="Colle l’adresse secrète iCal ici" style="margin-top:8px" autocomplete=off>
+ <div class=acts style="margin-top:10px"><button class="btn pri" id=gB>Connecter</button></div></div>
  <div class=card id=jbCard><h4>Jobber <span class=status id=jbSt>…</span></h4><p id=jbTx>Les visites céduleées dans Jobber s'ajoutent toutes seules, avec les techs assignés, l'adresse et les coordonnées du client.</p><div class=acts style="margin-top:10px"><button class="btn pri" id=jbB>Connecter Jobber</button></div></div>`:''}
  <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>`;
  sheet.hidden=false;
  panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;db.user(me.id,{prefs:me.prefs})});
  panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
- jobberCard();
+ jobberCard();googleCard();
  $('#tst').onclick=()=>{close();if(FB)db.notif({to:S.me,from:S.me,text:'Test : ta notif marche ✓',sub:'Agenda LD',at:Date.now(),read:true});toast('Test envoyé — ferme l’app pour voir la notif',true)};
  const pOn=$('#pOn');if(pOn)pOn.onclick=()=>{close();enablePush()};
  $('#out').onclick=()=>{close();logOut()};

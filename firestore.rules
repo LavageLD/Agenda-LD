@@ -19,6 +19,9 @@ service cloud.firestore {
     // Jobber : état de la connexion (patrons seulement)
     match /meta/jobber { allow read: if isAdmin(); }
     match /meta/jobberState { allow read, write: if isAdmin(); }
+    // Google Calendar : lien privé iCal + état (patrons seulement)
+    match /meta/gcal { allow read, write: if isAdmin(); }
+    match /meta/gcalStatus { allow read: if isAdmin(); }
 
     match /users/{uid} {
       allow read: if signedIn();

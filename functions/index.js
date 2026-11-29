@@ -279,7 +279,92 @@ exports.jobberAuth = onRequest({ timeoutSeconds: 300 }, async (req, res) => {
   }
 });
 
-// Synchro aux 5 minutes (réutilise la même cédule que les rappels)
+// =====================================================================
+// GOOGLE CALENDAR — lien privé iCal (soumissions)
+// =====================================================================
+const gStatus = o => db.doc('meta/gcalStatus').set({ ...o, at: Date.now() }, { merge: true });
+const strip = t => String(t || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
+const ymdLocal = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+async function syncGoogle() {
+  const cfg = (await db.doc('meta/gcal').get()).data() || {};
+  const url = (cfg.url || '').trim();
+  if (!url) return;
+  const r = await fetch(url.replace(/^webcal:/, 'https:'));
+  if (!r.ok) throw new Error('Lien Google refusé (' + r.status + '). Recopie l’adresse secrète iCal.');
+  const text = await r.text();
+  const st = (await db.doc('meta/gcalStatus').get()).data() || {};
+  const hash = require('crypto').createHash('sha1').update('g1' + text).digest('hex');
+  if (st.hash === hash && !st.err) return;
+
+  const ical = require('node-ical');
+  const data = ical.sync.parseICS(text);
+  const now = Date.now(), from = new Date(now - 14 * 864e5), to = new Date(now + 120 * 864e5);
+  const users = (await db.collection('users').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const bosses = users.filter(u => u.role === 'admin').map(u => u.id);
+  const out = [];
+  for (const k in data) {
+    const e = data[k];
+    if (e.type !== 'VEVENT' || !e.start || e.status === 'CANCELLED') continue;
+    const allDay = e.datetype === 'date' || (e.start && e.start.dateOnly);
+    const dur = (e.end ? +e.end : +e.start) - +e.start;
+    let starts = [e.start];
+    if (e.rrule) {
+      const ex = Object.keys(e.exdate || {});
+      starts = e.rrule.between(from, to, true).filter(d => !ex.includes(d.toISOString().slice(0, 10)));
+    }
+    for (const sd of starts) {
+      if (+sd + dur < +from || +sd > +to) continue;
+      let date, start = '', end = '';
+      if (allDay) date = e.rrule ? sd.toISOString().slice(0, 10) : ymdLocal(sd);
+      else {
+        const a = tz(e.rrule ? new Date(sd.toISOString().slice(0, 10) + 'T' + tz(e.start).hm + ':00') : sd);
+        date = e.rrule ? sd.toISOString().slice(0, 10) : a.ymd; start = e.rrule ? tz(e.start).hm : a.hm;
+        if (e.end) { const b = tz(new Date(+sd + dur)); if (e.rrule || b.ymd === date) end = e.rrule ? tz(e.end).hm : b.hm; }
+      }
+      const desc = strip(e.description);
+      const phone = (desc.match(/(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}/) || [''])[0];
+      const email = (desc.match(/[\w.+-]+@[\w-]+\.[\w.-]+/) || [''])[0];
+      const id = 'gcal_' + require('crypto').createHash('sha1').update(String(e.uid) + (e.rrule ? date : '')).digest('hex').slice(0, 24);
+      out.push({ id, data: { type: 'event', source: 'google', title: strip(e.summary) || 'Événement Google', date, start, end, assignees: bosses, hasTech: false, loc: strip(e.location), phone, email, gnotes: desc.slice(0, 800), done: false, updatedAt: now } });
+    }
+  }
+
+  const existing = await db.collection('items').where('source', '==', 'google').get();
+  const have = new Map(existing.docs.map(d => [d.id, d]));
+  const first = !st.hash, seen = new Set();
+  let batch = db.batch(), n = 0, created = 0;
+  const flush = async () => { if (n) { await batch.commit(); batch = db.batch(); n = 0; } };
+  for (const { id, data: dt } of out) {
+    seen.add(id);
+    const old = have.get(id);
+    if (!old) {
+      batch.set(db.collection('items').doc(id), { ...dt, reminder: '60', notes: dt.gnotes, doneOn: null, createdBy: 'google' }); n++; created++;
+      if (!first && dt.date >= tz(new Date()).ymd) dt.assignees.forEach(uid => {
+        const u = users.find(x => x.id === uid);
+        if (u && (u.prefs || {}).google !== false) { batch.set(db.collection('notifs').doc(), { to: uid, from: 'google', text: dt.title, sub: 'Nouvelle soumission · ' + dt.date + (dt.start ? ' · ' + dt.start : ''), at: now, read: false }); n++; }
+      });
+    } else {
+      const o = old.data();
+      if (['title', 'date', 'start', 'end', 'loc', 'phone', 'email', 'gnotes'].some(k => o[k] !== dt[k]) || (o.assignees || []).join() !== dt.assignees.join()) { batch.set(old.ref, dt, { merge: true }); n++; }
+    }
+    if (n > 400) await flush();
+  }
+  const lo = from.toISOString().slice(0, 10), hi = to.toISOString().slice(0, 10);
+  existing.docs.forEach(d => { const x = d.data(); if (!seen.has(d.id) && x.date >= lo && x.date <= hi) { batch.delete(d.ref); n++; } });
+  await flush();
+  await gStatus({ ok: true, err: null, count: out.length, created, hash });
+}
+
+// Synchro Jobber + Google aux 5 minutes
 exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ, timeoutSeconds: 540 }, async () => {
   try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
+  try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
+});
+
+// Synchro Google immédiate quand on enregistre le lien dans l'app
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
+exports.gcalSaved = onDocumentWritten({ document: 'meta/gcal', timeoutSeconds: 300 }, async () => {
+  await gStatus({ hash: null });
+  try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
 });
