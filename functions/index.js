@@ -381,9 +381,9 @@ exports.gcalSaved = onDocumentWritten({ document: 'meta/gcal', timeoutSeconds: 3
 // =====================================================================
 const sStatus = o => db.doc('meta/statsStatus').set({ ...o, at: Date.now() }, { merge: true });
 const JOBQ = [
-  ['complet', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}} invoices(first:5){nodes{invoiceStatus amounts{total invoiceBalance}}}} pageInfo{hasNextPage endCursor}}}`],
-  ['sans-factures', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}}} pageInfo{hasNextPage endCursor}}}`],
-  ['minimal', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:25,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total} pageInfo{hasNextPage endCursor}}}`]
+  ['complet', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id title createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}} invoices(first:5){nodes{invoiceStatus amounts{total invoiceBalance}}}} pageInfo{hasNextPage endCursor}}}`],
+  ['sans-factures', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id title createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}}} pageInfo{hasNextPage endCursor}}}`],
+  ['minimal', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:25,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id title createdAt total} pageInfo{hasNextPage endCursor}}}`]
 ];
 const QUOTEQ = `query Q($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){quotes(first:40,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id quoteStatus} pageInfo{hasNextPage endCursor}}}`;
 
@@ -398,6 +398,11 @@ async function pages(token, q, vars, key, max = 80) {
   return out;
 }
 // regroupe les noms de lignes en grandes familles de services
+// une job de lumières : le titre ou une des lignes parle de lumières/décor
+const LIGHTS = /no[eë]l|lumi[eè]re|light|c9|roof ?line|garage|tree|arbre|sapin|pine|colon|column|warm white|guirlande|c[eè]dre|haie|buisson|wreath|couronne|d[eé]cor|entr[ée]e|c[oô]t[eé] maison|arri[eè]re du b[aâ]timent/i;
+const WASH = /lavage|wash|nettoy|pav[eé]|sable|vitre|fen[eê]tre|goutti|soffite|rev[eê]tement|softwash/i;
+const isLight = x => LIGHTS.test(x || '') && !WASH.test(x || '');
+const isLightsJob = (j, li) => isLight(j.title) || li.some(l => isLight(l.name));
 function family(n) {
   const x = String(n || '').toLowerCase();
   if (/no[eë]l|c9|lumi[eè]re/.test(x)) return 'Lumières de Noël';
@@ -429,8 +434,9 @@ async function statsWindow(token, start, end) {
     const sp = (j.salesperson && j.salesperson.name && j.salesperson.name.full) || 'Sans vendeur';
     (o.sellers[sp] = o.sellers[sp] || { t: 0, n: 0 }).t += t; o.sellers[sp].n++;
     const li = (j.lineItems && j.lineItems.nodes) || [];
-    if (li.length) li.forEach(l => { const f = family(l.name); o.svcs[f] = (o.svcs[f] || 0) + (+l.totalPrice || 0); });
-    else o.svcs['Autres'] = (o.svcs['Autres'] || 0) + t;
+    if (isLightsJob(j, li)) o.svcs['Lumières de Noël'] = (o.svcs['Lumières de Noël'] || 0) + (li.length ? li.reduce((a, l) => a + (+l.totalPrice || 0), 0) : t);
+    else if (li.length) li.forEach(l => { const f = family(l.name); o.svcs[f] = (o.svcs[f] || 0) + (+l.totalPrice || 0); });
+    else o.svcs[family(j.title)] = (o.svcs[family(j.title)] || 0) + t;
     const inv = (j.invoices && j.invoices.nodes) || [];
     if (inv.length) {
       const tot = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.total) || 0), 0), bal = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.invoiceBalance) || 0), 0);
@@ -457,7 +463,7 @@ async function syncStats() {
   try {
     const now = new Date(), { ymd } = local();
     let st = (await db.doc('meta/statsStatus').get()).data() || {};
-    if (st.ver !== 2) { st = {}; await db.doc('meta/statsStatus').set({ ver: 2, backfilled: false, backfillTo: null }, { merge: true }); }
+    if (st.ver !== 3) { st = {}; await db.doc('meta/statsStatus').set({ ver: 3, backfilled: false, backfillTo: null }, { merge: true }); }
     await sStatus({ running: true });
     // 1) les 45 derniers jours, à chaque fois
     const recentStart = new Date(+now - 45 * 864e5);
