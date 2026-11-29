@@ -2,6 +2,10 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
+    // Danick + Louka (les 2 premiers comptes) : seuls à voir les chiffres
+    function isOwner() {
+      return signedIn() && request.auth.uid in get(/databases/$(database)/documents/meta/admins).data.uids;
+    }
     function isAdmin() {
       return signedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -22,6 +26,12 @@ service cloud.firestore {
     // Google Calendar : lien privé iCal + état (patrons seulement)
     match /meta/gcal { allow read, write: if isAdmin(); }
     match /meta/gcalStatus { allow read: if isAdmin(); }
+    // Chiffres
+    match /statsDays/{d} { allow read: if isOwner(); }
+    match /stats/{d} { allow read: if isOwner(); }
+    match /meta/goals { allow read, write: if isOwner(); }
+    match /meta/statsStatus { allow read: if isOwner(); }
+    match /meta/statsPing { allow write: if isOwner(); }
 
     match /users/{uid} {
       allow read: if signedIn();

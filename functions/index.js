@@ -360,6 +360,11 @@ async function syncGoogle() {
 exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ, timeoutSeconds: 540 }, async () => {
   try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
   try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
+  // chiffres : aux 30 minutes environ (même cédule, pour rester dans le gratuit)
+  if (local().min % 30 < 5) {
+    try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
+    catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
+  }
 });
 
 // Synchro Google immédiate quand on enregistre le lien dans l'app
@@ -367,4 +372,108 @@ const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 exports.gcalSaved = onDocumentWritten({ document: 'meta/gcal', timeoutSeconds: 300 }, async () => {
   await gStatus({ hash: null });
   try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
+  // chiffres : aux 30 minutes environ (même cédule, pour rester dans le gratuit)
+  if (local().min % 30 < 5) {
+    try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
+    catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
+  }
+});
+
+// =====================================================================
+// CHIFFRES — ventes (jobs créées), vendeurs, services, closing rate
+// =====================================================================
+const sStatus = o => db.doc('meta/statsStatus').set({ ...o, at: Date.now() }, { merge: true });
+const JOBQ = [
+  ['complet', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}} invoices(first:5){nodes{invoiceStatus amounts{total invoiceBalance}}}} pageInfo{hasNextPage endCursor}}}`],
+  ['sans-factures', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total salesperson{name{full}} lineItems(first:15){nodes{name totalPrice}}} pageInfo{hasNextPage endCursor}}}`],
+  ['minimal', `query J($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){jobs(first:25,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id createdAt total} pageInfo{hasNextPage endCursor}}}`]
+];
+const QUOTEQ = `query Q($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){quotes(first:40,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id quoteStatus} pageInfo{hasNextPage endCursor}}}`;
+
+async function pages(token, q, vars, key, max = 80) {
+  const out = []; let after = null;
+  for (let i = 0; i < max; i++) {
+    const d = await gql(token, q, { ...vars, after });
+    out.push(...d[key].nodes);
+    if (!d[key].pageInfo.hasNextPage) break;
+    after = d[key].pageInfo.endCursor;
+  }
+  return out;
+}
+// regroupe les noms de lignes en grandes familles de services
+function family(n) {
+  const x = String(n || '').toLowerCase();
+  if (/no[eë]l|c9|lumi[eè]re/.test(x)) return 'Lumières de Noël';
+  if (/vitre|fen[eê]tre|window/.test(x)) return 'Lavage de vitres';
+  if (/soffite|fascia|goutti/.test(x)) return 'Soffites, fascias et gouttières';
+  if (/sable|polym/.test(x)) return 'Sable polymère';
+  if (/pav[eé]|interlock|uni/.test(x)) return 'Pavé uni';
+  if (/toit|roof/.test(x)) return 'Toiture';
+  if (/rev[eê]tement|soft|siding|bois|cladding/.test(x)) return 'Softwash revêtement';
+  return 'Autres';
+}
+
+async function syncStats(full) {
+  if (!process.env.JOBBER_CLIENT_ID) return;
+  const token = await jAccess();
+  if (!token) return;
+  const now = new Date(), { ymd } = local();
+  const start = full ? new Date(now.getFullYear() - 1, 0, 1) : new Date(now - 70 * 864e5);
+  const vars = { s: start.toISOString(), e: new Date(+now + 864e5).toISOString() };
+  let jobs = null, mode = '', warn = null;
+  for (const [m, q] of JOBQ) {
+    try { jobs = await pages(token, q, vars, 'jobs'); mode = m; break; }
+    catch (e) { if (/THROTTLED/.test(e.message)) throw e; warn = String(e.message).slice(0, 300); }
+  }
+  if (!jobs) throw new Error(warn || 'Jobs introuvables');
+
+  const days = {};
+  for (const j of jobs) {
+    if (!j.createdAt) continue;
+    const d = tz(j.createdAt).ymd, t = +j.total || 0;
+    const o = days[d] || (days[d] = { date: d, total: 0, count: 0, paid: 0, partial: 0, cashed: 0, owed: 0, sellers: {}, svcs: {} });
+    o.total += t; o.count++;
+    const sp = (j.salesperson && j.salesperson.name && j.salesperson.name.full) || 'Sans vendeur';
+    (o.sellers[sp] = o.sellers[sp] || { t: 0, n: 0 }).t += t; o.sellers[sp].n++;
+    const li = (j.lineItems && j.lineItems.nodes) || [];
+    if (li.length) li.forEach(l => { const f = family(l.name); o.svcs[f] = (o.svcs[f] || 0) + (+l.totalPrice || 0); });
+    else o.svcs['Autres'] = (o.svcs['Autres'] || 0) + t;
+    const inv = (j.invoices && j.invoices.nodes) || [];
+    if (inv.length) {
+      const tot = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.total) || 0), 0), bal = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.invoiceBalance) || 0), 0);
+      if (bal <= 0.01) { o.paid++; o.cashed += tot; } else if (bal < tot) { o.partial++; o.cashed += tot - bal; o.owed += bal; } else o.owed += bal;
+      if (t > tot) o.owed += t - tot;
+    } else o.owed += t;
+  }
+  // écrit les journées recalculées, efface celles qui n'ont plus de ventes
+  const lo = tz(start.toISOString()).ymd;
+  const old = await db.collection('statsDays').where('date', '>=', lo).get();
+  let batch = db.batch(), n = 0;
+  const flush = async () => { if (n) { await batch.commit(); batch = db.batch(); n = 0; } };
+  old.docs.forEach(d => { if (!days[d.id]) { batch.delete(d.ref); n++; } });
+  for (const d in days) { const x = days[d]; x.cashed = Math.round(x.cashed); x.owed = Math.round(x.owed); batch.set(db.collection('statsDays').doc(d), x); if (++n > 400) await flush(); }
+  await flush();
+
+  // closing rate du mois (soumissions envoyées vs acceptées)
+  const m0 = new Date(now.getFullYear(), now.getMonth(), 1);
+  let close = null, qSent = 0, qWon = 0;
+  try {
+    const qs = await pages(token, QUOTEQ, { s: m0.toISOString(), e: new Date(+now + 864e5).toISOString() }, 'quotes', 30);
+    const st = q => String(q.quoteStatus || '').toLowerCase();
+    const sent = qs.filter(q => !['draft'].includes(st(q)));
+    qSent = sent.length; qWon = sent.filter(q => ['approved', 'converted'].includes(st(q))).length;
+    close = qSent ? Math.round(qWon / qSent * 100) : null;
+  } catch (e) { warn = 'Soumissions : ' + String(e.message).slice(0, 250); }
+
+  const ym = ymd.slice(0, 7), month = Object.values(days).filter(x => x.date.startsWith(ym));
+  const mt = month.reduce((a, x) => a + x.total, 0), mc = month.reduce((a, x) => a + x.count, 0);
+  const goals = (await db.doc('meta/goals').get()).data() || {};
+  await db.doc('stats/summary').set({ month: ym, sales: Math.round(mt), count: mc, avg: mc ? Math.round(mt / mc) : 0, close, qSent, qWon, goal: goals[ym] || 0, at: Date.now() });
+  await sStatus({ ok: true, err: null, warn, mode, jobs: jobs.length, ...(full ? { backfilled: true } : {}) });
+}
+
+// Recalcul tout de suite quand on change l'objectif ou qu'on le demande depuis l'app
+exports.statsNow = onDocumentWritten({ document: 'meta/statsPing', timeoutSeconds: 540 }, async () => {
+  try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
+  catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
 });

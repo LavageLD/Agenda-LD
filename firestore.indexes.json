@@ -1,7 +1,37 @@
 {
   "indexes": [
-    { "collectionGroup": "items", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "done", "order": "ASCENDING" }, { "fieldPath": "date", "order": "ASCENDING" } ] },
-    { "collectionGroup": "items", "queryScope": "COLLECTION", "fields": [ { "fieldPath": "done", "order": "ASCENDING" }, { "fieldPath": "type", "order": "ASCENDING" }, { "fieldPath": "date", "order": "ASCENDING" } ] }
+    {
+      "collectionGroup": "items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "done",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "date",
+          "order": "ASCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "items",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "done",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "type",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "date",
+          "order": "ASCENDING"
+        }
+      ]
+    }
   ],
   "fieldOverrides": []
 }

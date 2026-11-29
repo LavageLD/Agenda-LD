@@ -111,7 +111,7 @@ u.g{text-decoration:none;font-weight:700;color:var(--c-google)}
 .mc em{font-style:normal;font-size:11px;color:var(--mute)}
 
 /* barre du bas */
-nav{flex:none;background:var(--card);display:grid;grid-template-columns:1fr 1fr 84px 1fr;align-items:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav{flex:none;background:var(--card);display:grid;grid-template-columns:1fr 1fr 80px 1fr 1fr;align-items:center;background:var(--card);border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
 nav button{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600;color:var(--mute);padding:6px 0;min-height:52px;justify-content:center;border-radius:14px}
 nav button[aria-pressed=true]{color:var(--band);background:color-mix(in srgb,var(--accent) 18%,transparent)}
 :root:not([data-theme=light]) nav button[aria-pressed=true]{color:light-dark(var(--band),#9fd8ea)}
@@ -194,6 +194,28 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 #pushB{flex:none;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;background:color-mix(in srgb,var(--accent) 20%,var(--card));font-size:14px;font-weight:600}
 #pushB span{flex:1}#pushB button{min-height:40px;padding:0 14px;border-radius:12px;font-weight:700}
 #pushOn{background:var(--accent);color:#06222c}#pushNo{color:var(--mute);padding:0 8px!important}
+/* chiffres */
+.st{flex:1;overflow:auto;padding:12px 12px 24px;display:flex;flex-direction:column;gap:12px}
+.st>*{flex:none}.chips{display:flex;gap:6px;overflow-x:auto}
+.chips button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:1.5px solid var(--line);background:var(--card);font-weight:700;font-size:14px}
+.chips button[aria-pressed=true]{background:var(--band);border-color:var(--band);color:#fff}
+.k{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
+.k h3{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600}
+.big{font-size:clamp(34px,10vw,46px);font-weight:800;line-height:1;letter-spacing:-.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.hero{background:var(--band);color:#fff;border:0}.hero h3{color:#9fd8ea}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.trio small{display:block;font-size:12px;color:#9fd8ea;font-weight:600}.trio b{font-size:19px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.delta{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;padding:2px 8px;border-radius:10px;background:#ffffff1f}
+.bar{height:12px;border-radius:6px;background:var(--line);overflow:hidden;margin:12px 0 8px}.bar i{display:block;height:100%;border-radius:6px;background:var(--accent)}
+.gl{display:flex;justify-content:space-between;font-size:14px;font-weight:700}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.g2 small{display:block;font-size:12px;color:var(--mute);font-weight:600}.g2 b{font-size:18px;font-variant-numeric:tabular-nums}
+.rk{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 8px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.rk:first-of-type{border-top:0}.rk>em{font-style:normal;font-weight:800;color:var(--mute);grid-row:span 3}
+.rk b{font-size:16px}.rk strong{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rk .bar{grid-column:2/4;margin:2px 0;height:9px}.rk small{grid-column:2/4;color:var(--mute);font-size:12.5px}
+.pen{float:right;font-size:13px;font-weight:700;color:#0a7ea8;min-height:32px;padding:0 6px}
+.src{font-size:12px;color:var(--mute);text-align:center}
 .card{border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:8px}
 .card h4{margin:0 0 4px;font-size:16px}
 .card p{margin:0;font-size:14px;color:var(--mute)}
@@ -225,6 +247,7 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
   <button data-v="week"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M8 15h8"/></svg>Semaine</button>
   <button class="plus" id="fab" aria-label="Ajouter"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
   <button data-v="month"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4M8 14h1M12 14h1M16 14h0M8 17h1M12 17h1"/></svg>Mois</button>
+  <button data-v="stats" id="statsTab"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 20V11M12 20V5M19 20v-6"/></svg>Chiffres</button>
 </nav>
 <div class="sheet" id="sheet" hidden><div class="scrim" data-close></div><div class="panel" id="panel"></div></div>
 <div id="login" hidden></div>
@@ -324,11 +347,14 @@ function title(){if(view==='month')return MON[cur.getMonth()]+' '+cur.getFullYea
  return DOW[(cur.getDay()+6)%7]+' '+cur.getDate()+' '+MS[cur.getMonth()]}
 
 function render(){
+ if(view==='stats'&&isOwner()&&!STATS&&!window.__sl){window.__sl=1;loadStats().finally(()=>window.__sl=0)}
+ if(view==='stats'&&isOwner()){$('#ttl').textContent='Chiffres';$('#sub').textContent=statsSub();document.querySelectorAll('#nav [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));$('#meBtn').textContent=U(S.me).name[0];badge();pushUI();$('#app').innerHTML=statsView();return}
+ if(view==='stats')view='day';
  $('#ttl').textContent=title();
  const now=isNow();$('#sub').textContent=now?(view==='day'?"Aujourd'hui":view==='week'?'Cette semaine':'Ce mois-ci'):"↩ Toucher pour revenir à aujourd'hui";
  document.querySelectorAll('#nav [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));
  $('#meBtn').textContent=U(S.me).name[0];badge();pushUI();
- $('#fab').style.visibility=isTech()?'hidden':'visible';
+ $('#fab').style.visibility=isTech()?'hidden':'visible';$('#statsTab').hidden=!isOwner();$('#nav').style.gridTemplateColumns=isOwner()?'':'1fr 1fr 80px 1fr';
  $('#app').innerHTML=view==='day'?dayView():view==='week'?weekView():monthView();
 }
 
@@ -358,6 +384,7 @@ async function jobberCard(){const st=$('#jbSt'),tx=$('#jbTx'),b=$('#jbB');if(!st
   st.textContent=j.err?'Erreur':'Connecté ✓';b.textContent='Reconnecter';
   tx.textContent=j.err?'Erreur : '+j.err:`${j.count??0} visite${j.count>1?'s':''} synchronisée${j.count>1?'s':''}${ago?` · vérifié il y a ${ago} min`:''}.`;
  }catch(e){st.textContent='Pas connecté'}}
+if(location.hash==='#stats'){view='stats';history.replaceState(null,'',location.pathname)}
 if(location.hash==='#jobber-ok'){history.replaceState(null,'',location.pathname);setTimeout(()=>toast('Jobber connecté ✓ — tes jobs arrivent'),800)}
 
 /* ---- Google Calendar ---- */
@@ -430,6 +457,73 @@ async function signUp(name,em,pw){
  await fs.setDoc(fs.doc(FB.db,'users',uid),{name,email:em,role,prefs:PREF0,createdAt:Date.now()})}
 function logOut(){if(FB)FB.au.signOut(FB.auth);else{S.me=null;saveLocal();showLogin()}}
 function logIn(id){S.me=id;saveLocal();($('#login').hidden=true,document.documentElement.classList.remove('lgn'));render();const n=myN().find(x=>!x.read);if(n)setTimeout(()=>toast(n.text,true),400)}
+
+/* ---- chiffres ---- */
+const money=n=>new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD',maximumFractionDigits:0}).format(Math.round(n||0));
+let sp=lsGet('ald-sp')||'month',scur=new Date(),STATS=null,GOALS={},SUM=null,SST={},OWNERS=null;
+// Chiffres : seulement Danick + Louka (les 2 comptes fondateurs)
+const isOwner=()=>FB?!!(OWNERS&&OWNERS.includes(S.me)):!isTech();
+function prange(p,d){if(p==='day'){const a=ymd(d);return[a,a]}if(p==='week'){const m=monday(d);return[ymd(m),ymd(add(m,6))]}
+ if(p==='month')return[ymd(new Date(d.getFullYear(),d.getMonth(),1)),ymd(new Date(d.getFullYear(),d.getMonth()+1,0))];return[d.getFullYear()+'-01-01',d.getFullYear()+'-12-31']}
+function prev(p,d){return p==='day'?add(d,-1):p==='week'?add(d,-7):p==='month'?new Date(d.getFullYear(),d.getMonth()-1,1):new Date(d.getFullYear()-1,0,1)}
+function stepStats(dir){scur=dir<0?prev(sp,scur):sp==='day'?add(scur,1):sp==='week'?add(scur,7):sp==='month'?new Date(scur.getFullYear(),scur.getMonth()+1,1):new Date(scur.getFullYear()+1,0,1);loadStats()}
+function statsSub(){const [a,b]=prange(sp,scur),t=new Date();
+ if(sp==='day')return ymd(scur)===ymd(t)?"Aujourd'hui":fmtS(a);if(sp==='week')return a===ymd(monday(t))?'Cette semaine':fmtS(a)+' – '+fmtS(b);
+ if(sp==='month')return MON[scur.getMonth()]+' '+scur.getFullYear();return 'Année '+scur.getFullYear()}
+function sum(a,b){const days=(STATS||[]).filter(x=>x.date>=a&&x.date<=b),o={total:0,count:0,paid:0,partial:0,sellers:{},svcs:{},cashed:0,owed:0};
+ days.forEach(d=>{o.total+=d.total||0;o.count+=d.count||0;o.paid+=d.paid||0;o.partial+=d.partial||0;o.cashed+=d.cashed||0;o.owed+=d.owed||0;
+  for(const k in d.sellers||{}){const s=o.sellers[k]||(o.sellers[k]={t:0,n:0});s.t+=d.sellers[k].t;s.n+=d.sellers[k].n}
+  for(const k in d.svcs||{})o.svcs[k]=(o.svcs[k]||0)+d.svcs[k]});return o}
+// jours de vente restants (lun–sam), aujourd'hui compris
+function daysLeft(b){let n=0,d=new Date();const end=parse(b);while(d<=end){if(d.getDay()!==0)n++;d=add(d,1)}return n}
+function statsView(){
+ if(!STATS)return `<div class=st><p class=src style="margin-top:40px">Chargement des chiffres…</p></div>`;
+ const [a,b]=prange(sp,scur),[pa,pb]=prange(sp,prev(sp,scur)),o=sum(a,b),po=sum(pa,pb),avg=o.count?o.total/o.count:0;
+ const dlt=po.total?Math.round((o.total-po.total)/po.total*100):null;
+ const plab={day:'hier',week:'la semaine passée',month:'le mois passé',year:"l'an passé"}[sp];
+ const gk=sp==='year'?String(scur.getFullYear()):sp==='month'?ymd(scur).slice(0,7):null,goal=gk?GOALS[gk]||0:0;
+ const curP=b>=today()&&a<=today(),left=curP?daysLeft(b):0,rest=Math.max(0,goal-o.total),pct=goal?Math.min(100,o.total/goal*100):0;
+ const sel=Object.entries(o.sellers).sort((x,y)=>y[1].t-x[1].t),smax=sel[0]?sel[0][1].t:1;
+ const svc=Object.entries(o.svcs).sort((x,y)=>y[1]-x[1]),vmax=svc[0]?svc[0][1]:1,vt=svc.reduce((t,x)=>t+x[1],0)||1;
+ const COL=['#22b8e0','#2e9e5b','#8a63d2','#e8743b','#2f5fd0','#d4a017','#0f8a7e'];
+ return `<div class=st>
+ <div class=chips>${[['day',"Aujourd'hui"],['week','Semaine'],['month','Mois'],['year','Année']].map(([v,l])=>`<button data-sp="${v}" aria-pressed="${sp===v}">${l}</button>`).join('')}</div>
+ <section class="k hero"><h3>Ventes · ${esc(statsSub().toLowerCase())}</h3><div class=big>${money(o.total)}</div>
+  ${dlt!==null?`<span class=delta>${dlt>=0?'▲':'▼'} ${Math.abs(dlt)} % vs ${plab}</span>`:''}
+  <div class=trio><div><small>Jobs vendues</small><b>${o.count}</b></div><div><small>Ticket moyen</small><b>${money(avg)}</b></div><div><small>Payé / partiel</small><b>${o.paid}/${o.count}</b></div></div></section>
+ ${SUM&&SUM.close!=null&&sp==='month'&&a.slice(0,7)===SUM.month?`<section class=k><h3>Closing rate du mois</h3><div class=gl style="align-items:baseline"><span class=big style="font-size:38px">${SUM.close} %</span><span style="color:var(--mute)">${SUM.qWon} acceptées / ${SUM.qSent} envoyées</span></div><div class=bar><i style="width:${SUM.close}%;background:var(--c-jobber)"></i></div></section>`:''}
+ ${gk?`<section class=k><h3>Objectif ${sp==='year'?scur.getFullYear():'de '+MON[scur.getMonth()]}<button class=pen id=goalB>${goal?'Modifier':'+ Fixer un objectif'}</button></h3>
+  ${goal?`<div class=gl><span>${money(o.total)}</span><span style="color:var(--mute)">${money(goal)}</span></div><div class=bar><i style="width:${pct}%;background:${pct>=100?'var(--c-jobber)':'var(--accent)'}"></i></div>
+  <div class=gl><span>${Math.round(pct*10)/10} % de l’objectif</span><span>${rest?money(rest)+' à faire':'Atteint 🎉'}</span></div>
+  ${curP&&rest?`<div class=g2><div><small>Jours de vente restants</small><b>${left}</b></div><div><small>Il faut par jour</small><b>${money(left?rest/left:rest)}</b></div></div>`:''}`:'<p class=hint style="margin:0">Fixe un montant pour voir ta progression.</p>'}</section>`:''}
+ <section class=k><h3>Classement des vendeurs</h3>${sel.length?sel.map(([n,v],i)=>`<div class=rk><em>${i+1}</em><b>${esc(n)}</b><strong>${money(v.t)}</strong><div class=bar><i style="width:${v.t/smax*100}%;background:${i?'#7f97a3':'var(--accent)'}"></i></div><small>${v.n} job${v.n>1?'s':''} · ${money(v.t/v.n)} de ticket moyen</small></div>`).join(''):'<p class=hint style="margin:0">Aucune vente pour cette période.</p>'}</section>
+ <section class=k><h3>D’où vient l’argent</h3>${svc.length?svc.map(([n,v],i)=>`<div class=rk><em style="color:${COL[i%7]}">●</em><b>${esc(n)}</b><strong>${money(v)}</strong><div class=bar><i style="width:${v/vmax*100}%;background:${COL[i%7]}"></i></div><small>${Math.round(v/vt*100)} % des revenus</small></div>`).join(''):'<p class=hint style="margin:0">Rien pour cette période.</p>'}</section>
+ <section class=k><h3>Argent</h3><div class=g2 style="border:0;margin:0;padding:0"><div><small>Encaissé</small><b style="color:var(--c-jobber)">${money(o.cashed)}</b></div><div><small>À recevoir</small><b style="color:var(--c-tech)">${money(o.owed)}</b></div></div></section>
+ <p class=src>${FB?`Données Jobber · ventes = jobs créées${SST.at?` · mis à jour il y a ${Math.max(1,Math.round((Date.now()-SST.at)/60000))} min`:''}${SST.err?`<br><b style="color:var(--late)">Erreur : ${esc(SST.err)}</b>`:''}`:'Aperçu — chiffres de démonstration'}</p></div>`}
+function demoStats(){const out=[],y=new Date().getFullYear(),R=(i=>()=>(i=(i*9301+49297)%233280)/233280)(7);
+ const sellers=['Danick','Louka','David'],svcs=['Lavage de vitres','Softwash revêtement','Soffites, fascias et gouttières','Pavé uni','Sable polymère','Toiture','Lumières de Noël C9'];
+ for(let d=new Date(y,0,1);d<=new Date();d=add(d,1)){if(d.getDay()===0)continue;const m=d.getMonth(),season=m>=3&&m<=9?1:m>=10?0.8:0.15,n=Math.round(R()*4*season);
+  const day={date:ymd(d),total:0,count:n,paid:0,partial:0,sellers:{},svcs:{},cashed:0,owed:0};
+  for(let k=0;k<n;k++){const sv=m>=10?(R()<.8?6:0):Math.floor(R()*6),t=Math.round((sv===6?900+R()*2200:350+R()*1400)/5)*5,se=sellers[Math.floor(R()*3)];
+   day.total+=t;(day.sellers[se]=day.sellers[se]||{t:0,n:0}).t+=t;day.sellers[se].n++;day.svcs[svcs[sv]]=(day.svcs[svcs[sv]]||0)+t;
+   const r=R();if(r<.6){day.paid++;day.cashed+=t}else if(r<.8){day.partial++;day.cashed+=t/2;day.owed+=t/2}else day.owed+=t}
+  out.push(day)}return out}
+async function loadStats(){render();
+ if(!FB){if(!STATS)STATS=demoStats();SUM={month:ymd(new Date()).slice(0,7),close:42,qWon:21,qSent:50};if(!Object.keys(GOALS).length){const t=new Date();GOALS[ymd(t).slice(0,7)]=60000;GOALS[String(t.getFullYear())]=400000}render();return}
+ try{const y=scur.getFullYear(),q=FB.fs.query(FB.fs.collection(FB.db,'statsDays'),FB.fs.where('date','>=',(y-1)+'-01-01'),FB.fs.where('date','<=',y+'-12-31'));
+  const [sn,g,sm,ss]=await Promise.all([FB.fs.getDocs(q),FB.fs.getDoc(FB.fs.doc(FB.db,'meta','goals')),FB.fs.getDoc(FB.fs.doc(FB.db,'stats','summary')),FB.fs.getDoc(FB.fs.doc(FB.db,'meta','statsStatus'))]);
+  STATS=sn.docs.map(d=>d.data());GOALS=g.exists()?g.data():{};SUM=sm.exists()?sm.data():null;SST=ss.exists()?ss.data():{};
+  // vieux de plus de 15 min : on demande un recalcul (arrive dans ~1 min)
+  if(!SST.at||Date.now()-SST.at>15*60000)FB.fs.setDoc(FB.fs.doc(FB.db,'meta','statsPing'),{at:Date.now(),by:S.me}).catch(console.error)}catch(e){console.error(e);STATS=STATS||[];toast('Chiffres pas disponibles')}
+ render()}
+function editGoal(){const gk=sp==='year'?String(scur.getFullYear()):ymd(scur).slice(0,7);
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+ <form id=gF><h2>Objectif ${sp==='year'?scur.getFullYear():'de '+MON[scur.getMonth()]}</h2>
+ <input class="in big" name=g inputmode=numeric placeholder="Ex. 60000" value="${GOALS[gk]||''}" style="margin-top:8px">
+ <div class=acts><button type=button class=btn data-close>Annuler</button><button class="btn pri">Enregistrer</button></div></form>`;
+ sheet.hidden=false;
+ $('#gF').onsubmit=async e=>{e.preventDefault();const v=Math.max(0,parseInt(String(new FormData(e.target).get('g')).replace(/\D/g,''))||0);GOALS[gk]=v;close();render();
+  if(FB)try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','goals'),{[gk]:v},{merge:true});FB.fs.setDoc(FB.fs.doc(FB.db,'meta','statsPing'),{at:Date.now(),by:S.me}).catch(()=>{})}catch(x){console.error(x);toast('Pas sauvegardé')}}}
 
 /* ---- formulaire (ajout rapide) ---- */
 const panel=$('#panel'),sheet=$('#sheet');
@@ -539,10 +633,10 @@ function checkRem(){if(!S.me||!U(S.me).prefs.remind)return;const now=Date.now();
 let tt;function toast(msg,bell){const el=$('#toast');el.innerHTML=(bell?'<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>':'')+'<span></span>';el.lastChild.textContent=msg;el.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('on'),3200)}
 
 /* ---- navigation ---- */
-const step=dir=>{cur=view==='day'?add(cur,dir):view==='week'?add(cur,7*dir):new Date(cur.getFullYear(),cur.getMonth()+dir,1);render()};
+const step=dir=>{if(view==='stats'){stepStats(dir);return}cur=view==='day'?add(cur,dir):view==='week'?add(cur,7*dir):new Date(cur.getFullYear(),cur.getMonth()+dir,1);render()};
 $('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
-$('#ttlB').onclick=()=>{cur=new Date();render()};
-$('#nav').onclick=e=>{const b=e.target.closest('[data-v]');if(b){view=b.dataset.v;lsSet('ald-view',view);render()}};
+$('#ttlB').onclick=()=>{cur=new Date();scur=new Date();render()};
+$('#nav').onclick=e=>{const b=e.target.closest('[data-v]');if(b){view=b.dataset.v;lsSet('ald-view',view);if(view==='stats')loadStats();else render()}};
 $('#meBtn').onclick=openSettings;$('#bellB').onclick=openInbox;
 $('#fab').onclick=()=>openForm(null);
 // swipe gauche/droite = jour/semaine/mois suivant
@@ -550,6 +644,8 @@ let sx=0,sy=0,st=0;const app=$('#app');
 app.addEventListener('touchstart',e=>{const t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now()},{passive:true});
 app.addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)*1.5&&Date.now()-st<600)step(dx<0?1:-1)},{passive:true});
 document.addEventListener('click',e=>{
+ const spB=e.target.closest('[data-sp]');if(spB){sp=spB.dataset.sp;lsSet('ald-sp',sp);scur=new Date();render();return}
+ if(e.target.closest('#goalB')){editGoal();return}
  if(e.target.closest('#tbar')){tOpen=!tOpen;render();return}
  const c=e.target.closest('[data-chk]');if(c){const it=S.items.find(i=>i.id===c.dataset.chk);if(it){const v=!it.done;if(v)it.assignees.forEach(x=>notify(x,'done',it.title,`Cochée par ${U(S.me).name}`));db.done(it,v);if(!sheet.hidden)close();toast(v?'Fait ✓':'Remise à faire')}return}
  if(e.target.closest('[data-close]')){close();return}
@@ -585,6 +681,7 @@ async function boot(){
    const me=S.users.find(u=>u.id===S.me);if(!me)return; // compte en création
    if(started&&role!==me.role){location.reload();return}
    if(!started){started=true;role=me.role;
+    fs.getDoc(fs.doc(FB.db,'meta','admins')).then(d=>{OWNERS=d.exists()?d.data().uids||[]:[];render()}).catch(()=>{OWNERS=[]});
     sub('mine',fs.query(fs.collection(FB.db,'items'),fs.where('assignees','array-contains',S.me)));
     if(role==='admin')sub('tech',fs.query(fs.collection(FB.db,'items'),fs.where('hasTech','==',true)));
     subs.push(fs.onSnapshot(fs.query(fs.collection(FB.db,'notifs'),fs.where('to','==',S.me)),sn=>{
