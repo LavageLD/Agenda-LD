@@ -361,9 +361,11 @@ exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ, tim
   try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
   try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
   // chiffres : aux 30 minutes environ (même cédule, pour rester dans le gratuit)
-  if (local().min % 30 < 5) {
-    try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
-    catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
+  // pendant le rattrapage de l'historique : à chaque ronde
+  const sst = (await db.doc('meta/statsStatus').get()).data() || {};
+  if (local().min % 30 < 5 || !sst.backfilled) {
+    try { await syncStats(); }
+    catch (e) { await sStatus({ err: String(e.message).slice(0, 400), running: false }); }
   }
 });
 
@@ -372,11 +374,6 @@ const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 exports.gcalSaved = onDocumentWritten({ document: 'meta/gcal', timeoutSeconds: 300 }, async () => {
   await gStatus({ hash: null });
   try { await syncGoogle(); } catch (e) { await gStatus({ err: String(e.message).slice(0, 400) }); }
-  // chiffres : aux 30 minutes environ (même cédule, pour rester dans le gratuit)
-  if (local().min % 30 < 5) {
-    try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
-    catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
-  }
 });
 
 // =====================================================================
@@ -413,20 +410,15 @@ function family(n) {
   return 'Autres';
 }
 
-async function syncStats(full) {
-  if (!process.env.JOBBER_CLIENT_ID) return;
-  const token = await jAccess();
-  if (!token) return;
-  const now = new Date(), { ymd } = local();
-  const start = full ? new Date(now.getFullYear() - 1, 0, 1) : new Date(now - 70 * 864e5);
-  const vars = { s: start.toISOString(), e: new Date(+now + 864e5).toISOString() };
+// calcule les ventes de jobs créées entre deux dates et réécrit ces journées-là
+async function statsWindow(token, start, end) {
+  const vars = { s: start.toISOString(), e: end.toISOString() };
   let jobs = null, mode = '', warn = null;
   for (const [m, q] of JOBQ) {
     try { jobs = await pages(token, q, vars, 'jobs'); mode = m; break; }
     catch (e) { if (/THROTTLED/.test(e.message)) throw e; warn = String(e.message).slice(0, 300); }
   }
   if (!jobs) throw new Error(warn || 'Jobs introuvables');
-
   const days = {};
   for (const j of jobs) {
     if (!j.createdAt) continue;
@@ -445,35 +437,60 @@ async function syncStats(full) {
       if (t > tot) o.owed += t - tot;
     } else o.owed += t;
   }
-  // écrit les journées recalculées, efface celles qui n'ont plus de ventes
-  const lo = tz(start.toISOString()).ymd;
-  const old = await db.collection('statsDays').where('date', '>=', lo).get();
+  const lo = tz(start.toISOString()).ymd, hi = tz(end.toISOString()).ymd;
+  const old = await db.collection('statsDays').where('date', '>=', lo).where('date', '<=', hi).get();
   let batch = db.batch(), n = 0;
   const flush = async () => { if (n) { await batch.commit(); batch = db.batch(); n = 0; } };
   old.docs.forEach(d => { if (!days[d.id]) { batch.delete(d.ref); n++; } });
   for (const d in days) { const x = days[d]; x.cashed = Math.round(x.cashed); x.owed = Math.round(x.owed); batch.set(db.collection('statsDays').doc(d), x); if (++n > 400) await flush(); }
   await flush();
+  return { count: jobs.length, mode, warn };
+}
 
-  // closing rate du mois (soumissions envoyées vs acceptées)
-  const m0 = new Date(now.getFullYear(), now.getMonth(), 1);
-  let close = null, qSent = 0, qWon = 0;
+let statsBusy = false;
+async function syncStats() {
+  if (!process.env.JOBBER_CLIENT_ID || statsBusy) return;
+  const token = await jAccess();
+  if (!token) return;
+  statsBusy = true;
   try {
-    const qs = await pages(token, QUOTEQ, { s: m0.toISOString(), e: new Date(+now + 864e5).toISOString() }, 'quotes', 30);
-    const st = q => String(q.quoteStatus || '').toLowerCase();
-    const sent = qs.filter(q => !['draft'].includes(st(q)));
-    qSent = sent.length; qWon = sent.filter(q => ['approved', 'converted'].includes(st(q))).length;
-    close = qSent ? Math.round(qWon / qSent * 100) : null;
-  } catch (e) { warn = 'Soumissions : ' + String(e.message).slice(0, 250); }
-
-  const ym = ymd.slice(0, 7), month = Object.values(days).filter(x => x.date.startsWith(ym));
-  const mt = month.reduce((a, x) => a + x.total, 0), mc = month.reduce((a, x) => a + x.count, 0);
-  const goals = (await db.doc('meta/goals').get()).data() || {};
-  await db.doc('stats/summary').set({ month: ym, sales: Math.round(mt), count: mc, avg: mc ? Math.round(mt / mc) : 0, close, qSent, qWon, goal: goals[ym] || 0, at: Date.now() });
-  await sStatus({ ok: true, err: null, warn, mode, jobs: jobs.length, ...(full ? { backfilled: true } : {}) });
+    const now = new Date(), { ymd } = local(), st = (await db.doc('meta/statsStatus').get()).data() || {};
+    await sStatus({ running: true });
+    // 1) les 45 derniers jours, à chaque fois
+    const recentStart = new Date(+now - 45 * 864e5);
+    const r = await statsWindow(token, recentStart, new Date(+now + 864e5));
+    let warn = r.warn;
+    // 2) l'historique, un morceau de 2 mois par ronde (du 1er janvier de l'an passé jusqu'à il y a 45 jours)
+    let cursor = st.backfillTo ? new Date(st.backfillTo + 'T12:00:00Z') : new Date(Date.UTC(now.getFullYear() - 1, 0, 1, 5));
+    let done = !!st.backfilled;
+    if (!done) {
+      const stop = new Date(Math.min(+cursor + 60 * 864e5, +recentStart));
+      if (+cursor < +recentStart) await statsWindow(token, cursor, stop);
+      cursor = stop;
+      done = +cursor >= +recentStart;
+    }
+    // 3) closing rate du mois
+    const m0 = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 5));
+    let close = null, qSent = 0, qWon = 0;
+    try {
+      const qs = await pages(token, QUOTEQ, { s: m0.toISOString(), e: new Date(+now + 864e5).toISOString() }, 'quotes', 30);
+      const stt = q => String(q.quoteStatus || '').toLowerCase();
+      const sent = qs.filter(q => stt(q) !== 'draft');
+      qSent = sent.length; qWon = sent.filter(q => ['approved', 'converted'].includes(stt(q))).length;
+      close = qSent ? Math.round(qWon / qSent * 100) : null;
+    } catch (e) { warn = 'Soumissions : ' + String(e.message).slice(0, 250); }
+    // 4) résumé du mois (pour le widget)
+    const ym = ymd.slice(0, 7);
+    const month = (await db.collection('statsDays').where('date', '>=', ym + '-01').where('date', '<=', ym + '-31').get()).docs.map(d => d.data());
+    const mt = month.reduce((a, x) => a + (x.total || 0), 0), mc = month.reduce((a, x) => a + (x.count || 0), 0);
+    const goals = (await db.doc('meta/goals').get()).data() || {};
+    await db.doc('stats/summary').set({ month: ym, sales: Math.round(mt), count: mc, avg: mc ? Math.round(mt / mc) : 0, close, qSent, qWon, goal: goals[ym] || 0, at: Date.now() });
+    await sStatus({ ok: true, err: null, running: false, warn: warn || null, mode: r.mode, jobs: r.count, backfillTo: cursor.toISOString().slice(0, 10), backfilled: done });
+  } finally { statsBusy = false; }
 }
 
 // Recalcul tout de suite quand on change l'objectif ou qu'on le demande depuis l'app
 exports.statsNow = onDocumentWritten({ document: 'meta/statsPing', timeoutSeconds: 540 }, async () => {
-  try { const st = (await db.doc('meta/statsStatus').get()).data() || {}; await syncStats(!st.backfilled); }
-  catch (e) { await sStatus({ err: String(e.message).slice(0, 400) }); }
+  try { await syncStats(); }
+  catch (e) { await sStatus({ err: String(e.message).slice(0, 400), running: false }); }
 });
