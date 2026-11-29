@@ -22,7 +22,7 @@
 --bg:light-dark(#f4f7f8,#0c1417);--card:light-dark(#ffffff,#152126);--ink:light-dark(#0f2026,#e6eff1);
 --mute:light-dark(#5b6d73,#8ea2a8);--line:light-dark(#e2e8ea,#223137);--band:light-dark(#0b3a4a,#0a2630);
 --accent:#22b8e0;--late:#e5484d;
---c-both:#1d8fd1;--c-me:#0f8a7e;--c-part:#8a63d2;--c-tech:#e8743b}
+--c-both:#1d8fd1;--c-me:#0f8a7e;--c-part:#8a63d2;--c-tech:#e8743b;--c-jobber:#2e9e5b}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%}
@@ -55,7 +55,8 @@ background:linear-gradient(to bottom,var(--line) 0 1px,transparent 1px) 0 0/100%
 .ev{position:absolute;border-radius:6px;padding:2px 5px;overflow:hidden;cursor:pointer;
 background:color-mix(in srgb,var(--c) 20%,var(--card));border-left:3px solid var(--c);font-size:13px;line-height:1.25}
 .ev b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ev.sm{display:flex;align-items:center}.ev.sm span{margin-left:8px;flex:none}
+.ev.sm{display:flex;align-items:center}
+.ev.grp{text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:1px}.ev.grp b{font-size:15px;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--c);color:#fff;margin-top:2px}.ev.grp span{display:block!important;font-size:9.5px;white-space:normal;line-height:1.1;color:var(--ink);overflow:hidden}.ev.sm span{margin-left:8px;flex:none}
 .ev span{color:var(--mute);font-size:11.5px;white-space:nowrap}
 u.g{text-decoration:none;font-weight:700;color:#c58a00}
 .now{position:absolute;left:0;right:0;height:2px;background:var(--late);z-index:2;pointer-events:none}
@@ -205,7 +206,7 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 #toast.on{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){#toast,.tbar svg{transition:none}}
 @media(max-width:480px){.row.dtm{grid-template-columns:1fr}}
-@media(max-width:600px){.wk .pb{font-size:0;gap:0;padding:2px 3px;margin-right:2px}.wk .ev{padding:2px}.wk .ev span{display:none}.wk .ev b{font-size:10.5px;font-weight:600;white-space:normal;line-height:1.15;overflow-wrap:break-word;letter-spacing:-.2px}.wk .ev.sm{align-items:flex-start}}
+@media(max-width:600px){.wk .pb{font-size:0;gap:0;padding:2px 3px;margin-right:2px}.wk .ev{padding:2px}.wk .ev span{display:none}.wk .ev b{font-size:10.5px;font-weight:700;white-space:normal;line-height:1.15;overflow-wrap:normal;word-break:normal;hyphens:auto;letter-spacing:-.2px;display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical}.wk .ev.sm{align-items:flex-start}}
 </style>
 </head>
 <body>
@@ -270,10 +271,10 @@ const visible=it=>it.assignees.includes(S.me)||(!isTech()&&it.assignees.some(x=>
 // tâche pas cochée = reste sur aujourd'hui tant qu'elle n'est pas faite
 const disp=it=>{if(it.type!=='task')return it.date;if(it.done)return it.doneOn||it.date;const t=today();return it.date<t?t:it.date};
 const on=ds=>S.items.filter(it=>visible(it)&&disp(it)===ds).sort((a,b)=>(a.done-b.done)||(a.start||'99').localeCompare(b.start||'99'));
-const colorOf=it=>{const a=admins().map(u=>u.id).filter(x=>it.assignees.includes(x));
+const colorOf=it=>{if(it.source==='jobber')return'var(--c-jobber)';const a=admins().map(u=>u.id).filter(x=>it.assignees.includes(x));
  if(a.length>=2)return'var(--c-both)';if(a.length===1)return a[0]===admins()[0]?.id?'var(--c-me)':'var(--c-part)';return'var(--c-tech)'};
 const av=it=>it.assignees.map(x=>`<i class=av title="${esc(U(x).name)}">${esc(U(x).name[0])}</i>`).join('');
-const perso=it=>it.assignees.length===1&&U(it.assignees[0]).role==='admin';
+const perso=it=>it.source!=='jobber'&&it.assignees.length===1&&U(it.assignees[0]).role==='admin';
 const PB='<em class=pb><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Perso</em>';
 const late=it=>it.type==='task'&&!it.done&&it.date<today();
 const G=it=>it.source==='google'?' · <u class=g>Google</u>':it.source==='jobber'?' · <u class="g jb">Jobber</u>':'';
@@ -282,9 +283,19 @@ const H0=6,H1=22;
 const taskRow=it=>`<div class="task${it.done?' done':''}${perso(it)?' perso':''}" style="--c:${colorOf(it)}"><button class=chk data-chk="${it.id}" aria-label="${it.done?'Décocher':'Cocher'}"></button><div class=tbody data-open="${it.id}"><b>${perso(it)?PB:''}${esc(it.title)}</b><small>${it.start?esc(it.start)+' ·':''}${late(it)?`<em>Reportée · prévue ${fmtS(it.date)}</em> ·`:''}${av(it)}</small></div></div>`;
 const pill=it=>`<button class="pill${perso(it)?' perso':''}" style="--c:${colorOf(it)}" data-open="${it.id}">${esc(it.title)}<small style="color:var(--mute);font-weight:500"> · toute la journée${G(it)}</small></button>`;
 
-function lanes(evs){const ends=[],out=[];evs.forEach(e=>{const s=Math.max(toMin(e.start),H0*60),en=Math.max(toMin(e.end)??s+60,s+30);let l=ends.findIndex(x=>x<=s);if(l<0){l=ends.length;ends.push(en)}else ends[l]=en;out.push({e,s,en,l})});return{out,n:Math.max(1,ends.length)}}
-function col(ds,ph){const{out,n}=lanes(on(ds).filter(i=>i.type==='event'&&i.start));
- const R=(H1-H0)*60;let h=out.map(({e,s,en,l})=>`<div class="ev${en-s<=60?' sm':''}${perso(e)?' perso':''}" data-open="${e.id}" style="--c:${colorOf(e)};top:${(s-H0*60)/R*100}%;height:calc(${(Math.min(en,H1*60)-s)/R*100}% - 2px);left:calc(${l/n*100}% + 2px);width:calc(${100/n}% - 4px)"><b>${perso(e)?PB:''}${esc(e.title)}</b><span>${esc(e.start)}${e.end?'–'+esc(e.end):''}${G(e)}</span></div>`).join('');
+// groupes d'événements qui se chevauchent; chaque groupe a ses propres colonnes
+function groups(evs){const out=[];let g=null;
+ evs.map(e=>{const s=Math.max(toMin(e.start),H0*60),en=Math.max(toMin(e.end)??s+60,s+30);return{e,s,en}}).sort((a,b)=>a.s-b.s||b.en-a.en)
+ .forEach(x=>{if(!g||x.s>=g.end){g={items:[],end:x.en,start:x.s};out.push(g)}g.end=Math.max(g.end,x.en);g.items.push(x)});
+ out.forEach(g=>{const ends=[];g.items.forEach(x=>{let l=ends.findIndex(v=>v<=x.s);if(l<0){l=ends.length;ends.push(x.en)}else ends[l]=x.en;x.l=l});g.n=ends.length});return out}
+const svcOf=e=>e.svc?' · '+esc(e.svc):'';
+function col(ds){const R=(H1-H0)*60,wk=view==='week',tight=wk&&innerWidth<700;
+ const pos=(s,en)=>`top:${(s-H0*60)/R*100}%;height:calc(${(Math.min(en,H1*60)-s)/R*100}% - 2px)`;
+ let h=groups(on(ds).filter(i=>i.type==='event'&&i.start)).map(g=>{
+  // semaine sur cell : plusieurs jobs en même temps = un seul bloc « 3 jobs », un toucher ouvre la journée
+  if(tight&&g.items.length>1){const c=g.items.every(x=>x.e.source==='jobber')?'var(--c-jobber)':colorOf(g.items[0].e);
+   return `<div class="ev grp" data-goto="${ds}" style="--c:${c};${pos(g.start,g.end)};left:2px;width:calc(100% - 4px)"><b>${g.items.length}</b><span>${g.items.map(x=>esc((x.e.title||'').split(/[ —-]/)[0])).join(', ')}</span></div>`}
+  return g.items.map(({e,s,en,l})=>`<div class="ev${en-s<=60?' sm':''}${perso(e)?' perso':''}" data-open="${e.id}" style="--c:${colorOf(e)};${pos(s,en)};left:calc(${l/g.n*100}% + 2px);width:calc(${100/g.n}% - 4px)"><b>${perso(e)?PB:''}${esc(e.title)}</b><span>${esc(e.start)}${e.end?'–'+esc(e.end):''}${wk?'':svcOf(e)}${G(e)}</span></div>`).join('')}).join('');
  if(ds===today()){const d=new Date(),m=d.getHours()*60+d.getMinutes();if(m>=H0*60&&m<=H1*60)h+=`<div class=now style="top:${(m-H0*60)/R*100}%"></div>`}
  return h}
 const hrs=()=>`<div class=hrs>${Array.from({length:H1-H0},(_,i)=>`<div>${i?(H0+i)+' h':''}</div>`).join('')}</div>`;
@@ -459,7 +470,7 @@ function openDetail(it){
  const acts=[it.loc&&act('https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(it.loc),'map','Itinéraire',it.loc),
   tel&&act('tel:'+tel,'call','Appeler',it.phone),tel&&act('sms:'+tel,'sms','Texter',''),
   it.email&&act('mailto:'+it.email,'mail','Courriel',it.email)].filter(Boolean);
- panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="dt${perso(it)?' perso':''}" style="--c:${colorOf(it)}">${perso(it)?PB:''}<h2>${esc(it.title)}</h2>
+ panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="dt${perso(it)?' perso':''}" style="--c:${colorOf(it)}">${perso(it)?PB:''}<h2>${esc(it.title)}</h2>${it.svc?`<p style="margin:2px 0 4px;font-weight:600">${esc(it.svc)}</p>`:''}
  <p class=hint>${it.type==='task'?'Tâche · ':''}${fmtS(disp(it))}${it.start?' · '+esc(it.start):''}${it.end?'–'+esc(it.end):''}${src?` · <u class="g${src==='Jobber'?' jb':''}">${src}</u>`:''}</p>
  <p class=who>${it.assignees.map(x=>`<span><i class=av>${esc(U(x).name[0])}</i>${esc(U(x).name)}</span>`).join('')}</p></div>
  ${acts.length?`<div class=acts2>${acts.join('')}</div>`:''}
@@ -479,7 +490,7 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=team>${S.users.map(u=>`<input class=in data-name="${esc(u.id)}" value="${esc(u.name)}" aria-label="Nom"><select class=in data-role="${esc(u.id)}" style="width:auto" ${u.id===S.me?'disabled':''}><option value=admin ${u.role==='admin'?'selected':''}>Patron</option><option value=tech ${u.role==='tech'?'selected':''}>Tech</option></select>`).join('')}</div>
  <p class=hint>Les 2 premiers comptes sont Patrons, les suivants arrivent comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
  <span class=fl>Couleurs</span>
- <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}<span><u class=g>Google</u>&nbsp;/&nbsp;<u class="g jb">Jobber</u>&nbsp;= importé</span></div>
+ <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech'],['Jobber','jobber']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}<span><u class=g>Google</u>&nbsp;/&nbsp;<u class="g jb">Jobber</u>&nbsp;= importé</span></div>
  <span class=fl>Connexions</span>
  <div class=card><h4>Google Calendar <span class=status>Pas connecté</span></h4><p>Les soumissions s'importent toutes seules dès qu'elles sont créées, pour vous deux.</p></div>
  <div class=card id=jbCard><h4>Jobber <span class=status id=jbSt>…</span></h4><p id=jbTx>Les visites céduleées dans Jobber s'ajoutent toutes seules, avec les techs assignés, l'adresse et les coordonnées du client.</p><div class=acts style="margin-top:10px"><button class="btn pri" id=jbB>Connecter Jobber</button></div></div>`:''}

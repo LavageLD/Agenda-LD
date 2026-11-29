@@ -184,6 +184,12 @@ async function fetchVisits(token, s, e) {
   }
 }
 
+// « Anastasia Nakis - Installation de lumières » → « Installation de lumières »
+const svcName = (t, name) => {
+  let x = String(t || '').trim();
+  if (name) { const i = x.toLowerCase().indexOf(name.toLowerCase()); if (i >= 0) x = (x.slice(0, i) + x.slice(i + name.length)).trim(); }
+  return x.replace(/^[\s\-—–:|·]+|[\s\-—–:|·]+$/g, '').trim();
+};
 const pick = (arr, k) => { arr = arr || []; const p = arr.find(x => x.primary) || arr[0]; return p ? p[k] : ''; };
 
 async function syncJobber() {
@@ -193,7 +199,7 @@ async function syncJobber() {
   const now = Date.now();
   const s = new Date(now - 14 * 864e5).toISOString(), e = new Date(now + 120 * 864e5).toISOString();
   const { visits, mode } = await fetchVisits(token, s, e);
-  const hash = require('crypto').createHash('sha1').update(JSON.stringify(visits)).digest('hex');
+  const hash = require('crypto').createHash('sha1').update('v2' + JSON.stringify(visits)).digest('hex');
   const st = (await db.doc('meta/jobber').get()).data() || {};
   if (st.hash === hash && !st.err) return;
 
@@ -219,7 +225,8 @@ async function syncJobber() {
     const job = v.job || {}, c = job.client || {}, ad = (job.property && job.property.address) || {};
     const data = {
       type: 'event', source: 'jobber', jobberId: v.id,
-      title: (c.name ? c.name + ' — ' : '') + (v.title || job.title || 'Job Jobber'),
+      title: c.name || v.title || job.title || 'Job Jobber',
+      svc: svcName(v.title || job.title || '', c.name),
       date: a.ymd, start: v.allDay ? '' : a.hm, end: v.allDay || !b || b.ymd !== a.ymd ? '' : b.hm,
       assignees, hasTech: techs.length > 0,
       loc: [ad.street, ad.city, ad.province, ad.postalCode].filter(Boolean).join(', '),
@@ -236,7 +243,7 @@ async function syncJobber() {
       });
     } else {
       const o = old.data();
-      const changed = ['title', 'date', 'start', 'end', 'loc', 'phone', 'email', 'done', 'hasTech'].some(k => o[k] !== data[k]) || o.assignees.join() !== assignees.join();
+      const changed = ['title', 'svc', 'date', 'start', 'end', 'loc', 'phone', 'email', 'done', 'hasTech'].some(k => o[k] !== data[k]) || o.assignees.join() !== assignees.join();
       if (changed) batch.set(old.ref, data, { merge: true });
     }
     if (++n > 400) break;
