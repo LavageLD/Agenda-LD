@@ -16,6 +16,10 @@ service cloud.firestore {
         && request.resource.data.uids == resource.data.uids.concat([request.auth.uid]);
     }
 
+    // Jobber : état de la connexion (patrons seulement)
+    match /meta/jobber { allow read: if isAdmin(); }
+    match /meta/jobberState { allow read, write: if isAdmin(); }
+
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if signedIn() && request.auth.uid == uid

@@ -334,6 +334,20 @@ const db={
  readAll(ns){if(FB){const b=FB.fs.writeBatch(FB.db);ns.filter(n=>!n.read).forEach(n=>b.update(FB.fs.doc(FB.db,'notifs',n.id),{read:true}));b.commit().catch(console.error)}else{ns.forEach(n=>n.read=true);saveLocal()}}
 };
 
+/* ---- Jobber ---- */
+const JCB='https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/jobberAuth';
+async function jobberCard(){const st=$('#jbSt'),tx=$('#jbTx'),b=$('#jbB');if(!st)return;
+ if(!FB){st.textContent='Pas dispo ici';b.hidden=true;return}
+ b.onclick=async()=>{b.disabled=true;b.textContent='Un instant…';const v=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+  try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','jobberState'),{v,at:Date.now()});location.href=JCB+'?state='+v}catch(e){console.error(e);toast('Erreur — réessaie');b.disabled=false;b.textContent='Connecter Jobber'}};
+ try{const d=await FB.fs.getDoc(FB.fs.doc(FB.db,'meta','jobber'));const j=d.exists()?d.data():null;
+  if(!j||!j.connected){st.textContent='Pas connecté';return}
+  const ago=j.at?Math.max(1,Math.round((Date.now()-j.at)/60000)):null;
+  st.textContent=j.err?'Erreur':'Connecté ✓';b.textContent='Reconnecter';
+  tx.textContent=j.err?'Erreur : '+j.err:`${j.count??0} visite${j.count>1?'s':''} synchronisée${j.count>1?'s':''}${ago?` · vérifié il y a ${ago} min`:''}.`;
+ }catch(e){st.textContent='Pas connecté'}}
+if(location.hash==='#jobber-ok'){history.replaceState(null,'',location.pathname);setTimeout(()=>toast('Jobber connecté ✓ — tes jobs arrivent'),800)}
+
 /* ---- notifs push (app fermée) ---- */
 const canPush=()=>!!(FB&&FB.messaging&&'Notification' in window);
 async function saveToken(){const reg=await navigator.serviceWorker.register('firebase-messaging-sw.js',{scope:'./'});
@@ -468,12 +482,13 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=legend>${[['Nous deux','both'],[a[0]?.name,'me'],[a[1]?.name,'part'],['Techs seulement','tech']].map(([n,c])=>`<span style="--c:var(--c-${c})"><i></i>${esc(n)}</span>`).join('')}<span><u class=g>Google</u>&nbsp;/&nbsp;<u class="g jb">Jobber</u>&nbsp;= importé</span></div>
  <span class=fl>Connexions</span>
  <div class=card><h4>Google Calendar <span class=status>Pas connecté</span></h4><p>Les soumissions s'importent toutes seules dès qu'elles sont créées, pour vous deux.</p></div>
- <div class=card><h4>Jobber <span class=status>Pas connecté</span></h4><p>Les jobs planifiées dans Jobber s'ajoutent toutes seules, avec les techs assignés dans Jobber, l'adresse et les coordonnées du client.</p></div>`:''}
+ <div class=card id=jbCard><h4>Jobber <span class=status id=jbSt>…</span></h4><p id=jbTx>Les visites céduleées dans Jobber s'ajoutent toutes seules, avec les techs assignés, l'adresse et les coordonnées du client.</p><div class=acts style="margin-top:10px"><button class="btn pri" id=jbB>Connecter Jobber</button></div></div>`:''}
  <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>`;
  sheet.hidden=false;
  panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;db.user(me.id,{prefs:me.prefs})});
  panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
+ jobberCard();
  $('#tst').onclick=()=>{close();if(FB)db.notif({to:S.me,from:S.me,text:'Test : ta notif marche ✓',sub:'Agenda LD',at:Date.now(),read:true});toast('Test envoyé — ferme l’app pour voir la notif',true)};
  const pOn=$('#pOn');if(pOn)pOn.onclick=()=>{close();enablePush()};
  $('#out').onclick=()=>{close();logOut()};

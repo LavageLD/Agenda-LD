@@ -2,7 +2,7 @@ name: Déployer Firebase
 on:
   push:
     branches: [main]
-    paths: ['functions/**', 'firestore.rules', 'firebase.json', '.github/workflows/firebase.yml']
+    paths: ['functions/**', 'firestore.rules', 'firestore.indexes.json', 'firebase.json', '.github/workflows/firebase.yml']
   workflow_dispatch:
 jobs:
   deploy:
@@ -13,7 +13,12 @@ jobs:
         with:
           node-version: 22
       - run: npm install --prefix functions
+      - name: Clés Jobber
+        env:
+          JID: ${{ secrets.JOBBER_CLIENT_ID }}
+          JSEC: ${{ secrets.JOBBER_CLIENT_SECRET }}
+        run: printf 'JOBBER_CLIENT_ID=%s\nJOBBER_CLIENT_SECRET=%s\n' "$JID" "$JSEC" > functions/.env
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-      - run: npx -y firebase-tools@latest deploy --only functions,firestore:rules --project agenda-ld-bfbd3 --non-interactive --force
+      - run: npx -y firebase-tools@latest deploy --only functions,firestore --project agenda-ld-bfbd3 --non-interactive --force

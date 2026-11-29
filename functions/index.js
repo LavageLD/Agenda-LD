@@ -60,10 +60,18 @@ const when = it => (it.start ? it.start.replace(':', ' h ') : 'aujourd’hui');
 exports.reminders = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, async () => {
   const { ymd, min } = local();
   const now = abs(ymd, min);
-  const [items, users] = await Promise.all([db.collection('items').where('done', '==', false).get(), db.collection('users').get()]);
+  const day = n => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + n)).toISOString().slice(0, 10);
+  const col = db.collection('items');
+  const [near, late] = await Promise.all([
+    col.where('done', '==', false).where('date', '>=', day(0)).where('date', '<=', day(1)).get(),
+    col.where('done', '==', false).where('type', '==', 'task').where('date', '<', day(0)).get()
+  ]);
+  const docs = [...near.docs, ...late.docs];
+  if (!docs.length) return;
+  const users = await db.collection('users').get();
   const U = new Map(users.docs.map(d => [d.id, d.data()]));
   const jobs = [];
-  items.docs.forEach(d => {
+  docs.forEach(d => {
     const it = d.data();
     const t = fireAt(it, ymd);
     if (t == null || t > now || t <= now - 15) return;
@@ -97,4 +105,162 @@ exports.morning = onSchedule({ schedule: '0 7 * * *', timeZone: TZ }, async () =
     if (evs.length) parts.push(`${evs.length} événement${evs.length > 1 ? 's' : ''}`);
     await push(u.id, 'Bon matin ' + (u.data().name || ''), parts.join(' · '));
   }
+});
+
+// =====================================================================
+// JOBBER — les visites céduleées arrivent dans l'agenda
+// =====================================================================
+const { onRequest } = require('firebase-functions/v2/https');
+const JCB = 'https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/jobberAuth';
+const JV = '2025-04-16';
+const jStatus = o => db.doc('meta/jobber').set({ ...o, at: Date.now() }, { merge: true });
+
+async function jToken(form) {
+  const r = await fetch('https://api.getjobber.com/api/oauth/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: process.env.JOBBER_CLIENT_ID, client_secret: process.env.JOBBER_CLIENT_SECRET, ...form })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('Jobber token ' + r.status + ' ' + JSON.stringify(j).slice(0, 200));
+  const t = { access: j.access_token, refresh: j.refresh_token || form.refresh_token, exp: Date.now() + 50 * 60000 };
+  await db.doc('private/jobberTokens').set(t);
+  return t;
+}
+async function jAccess() {
+  const d = await db.doc('private/jobberTokens').get();
+  if (!d.exists) return null;
+  const t = d.data();
+  if (t.exp > Date.now()) return t.access;
+  return (await jToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access;
+}
+async function gql(token, query, variables) {
+  const r = await fetch('https://api.getjobber.com/api/graphql', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-JOBBER-GRAPHQL-VERSION': JV },
+    body: JSON.stringify({ query, variables })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.errors) throw new Error('GraphQL ' + r.status + ' ' + JSON.stringify(j.errors || j).slice(0, 400));
+  return j.data;
+}
+
+// heure de Montréal pour une date ISO
+function tz(iso) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso)).map(x => [x.type, x.value]));
+  return { ymd: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+}
+
+const VFULL = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:40,after:$after,filter:{startAt:{after:$s,before:$e}}){
+  nodes{id title startAt endAt allDay isComplete
+    assignedUsers{nodes{id name{full first} email{raw}}}
+    job{title jobNumber client{name phones{number primary} emails{address primary}} property{address{street city province postalCode}}}}
+  pageInfo{hasNextPage endCursor}}}`;
+const VMIN = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:40,after:$after,filter:{startAt:{after:$s,before:$e}}){
+  nodes{id title startAt endAt allDay isComplete assignedUsers{nodes{id name{full first}}}}
+  pageInfo{hasNextPage endCursor}}}`;
+
+async function fetchVisits(token, s, e) {
+  for (const [q, mode] of [[VFULL, 'complet'], [VMIN, 'minimal']]) {
+    try {
+      const out = []; let after = null;
+      for (let i = 0; i < 25; i++) {
+        const d = await gql(token, q, { after, s, e });
+        out.push(...d.visits.nodes);
+        if (!d.visits.pageInfo.hasNextPage) break;
+        after = d.visits.pageInfo.endCursor;
+      }
+      return { visits: out, mode };
+    } catch (err) {
+      if (mode === 'minimal') throw err;
+      await jStatus({ warn: String(err.message).slice(0, 400) });
+    }
+  }
+}
+
+const pick = (arr, k) => { arr = arr || []; const p = arr.find(x => x.primary) || arr[0]; return p ? p[k] : ''; };
+
+async function syncJobber() {
+  if (!process.env.JOBBER_CLIENT_ID) return;
+  const token = await jAccess();
+  if (!token) return;
+  const now = Date.now();
+  const s = new Date(now - 14 * 864e5).toISOString(), e = new Date(now + 120 * 864e5).toISOString();
+  const { visits, mode } = await fetchVisits(token, s, e);
+  const hash = require('crypto').createHash('sha1').update(JSON.stringify(visits)).digest('hex');
+  const st = (await db.doc('meta/jobber').get()).data() || {};
+  if (st.hash === hash && !st.err) return;
+
+  const users = (await db.collection('users').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  const bosses = users.filter(u => u.role === 'admin').map(u => u.id);
+  const match = ju => {
+    const em = ((ju.email && ju.email.raw) || '').toLowerCase();
+    const fn = ((ju.name && (ju.name.first || ju.name.full)) || '').toLowerCase().split(' ')[0];
+    return users.find(u => em && (u.email || '').toLowerCase() === em) || users.find(u => fn && (u.name || '').toLowerCase().split(' ')[0] === fn);
+  };
+
+  const existing = await db.collection('items').where('source', '==', 'jobber').get();
+  const have = new Map(existing.docs.map(d => [d.id, d]));
+  const seen = new Set();
+  const batch = db.batch(); let n = 0, created = 0;
+  for (const v of visits) {
+    if (!v.startAt) continue;
+    const id = 'jobber_' + String(v.id).replace(/[^A-Za-z0-9]/g, '_');
+    seen.add(id);
+    const a = tz(v.startAt), b = v.endAt ? tz(v.endAt) : null;
+    const techs = ((v.assignedUsers && v.assignedUsers.nodes) || []).map(match).filter(u => u && u.role === 'tech').map(u => u.id);
+    const assignees = [...new Set([...bosses, ...techs])];
+    const job = v.job || {}, c = job.client || {}, ad = (job.property && job.property.address) || {};
+    const data = {
+      type: 'event', source: 'jobber', jobberId: v.id,
+      title: (c.name ? c.name + ' — ' : '') + (v.title || job.title || 'Job Jobber'),
+      date: a.ymd, start: v.allDay ? '' : a.hm, end: v.allDay || !b || b.ymd !== a.ymd ? '' : b.hm,
+      assignees, hasTech: techs.length > 0,
+      loc: [ad.street, ad.city, ad.province, ad.postalCode].filter(Boolean).join(', '),
+      phone: pick(c.phones, 'number'), email: pick(c.emails, 'address'),
+      done: !!v.isComplete, updatedAt: now
+    };
+    const old = have.get(id);
+    if (!old) {
+      batch.set(db.collection('items').doc(id), { ...data, reminder: '60', notes: job.jobNumber ? 'Job #' + job.jobNumber : '', doneOn: null, createdBy: 'jobber' });
+      created++;
+      assignees.forEach(uid => {
+        const u = users.find(x => x.id === uid);
+        if (u && (u.prefs || {}).jobber !== false) batch.set(db.collection('notifs').doc(), { to: uid, from: 'jobber', text: data.title, sub: 'Nouvelle job Jobber · ' + data.date + (data.start ? ' · ' + data.start : ''), at: now, read: false });
+      });
+    } else {
+      const o = old.data();
+      const changed = ['title', 'date', 'start', 'end', 'loc', 'phone', 'email', 'done', 'hasTech'].some(k => o[k] !== data[k]) || o.assignees.join() !== assignees.join();
+      if (changed) batch.set(old.ref, data, { merge: true });
+    }
+    if (++n > 400) break;
+  }
+  // visites supprimées / déplacées hors de la fenêtre dans Jobber
+  existing.docs.forEach(d => { const x = d.data(); if (!seen.has(d.id) && x.date >= s.slice(0, 10) && x.date <= e.slice(0, 10)) batch.delete(d.ref); });
+  await batch.commit();
+  await jStatus({ ok: true, err: null, count: visits.length, created, mode, hash });
+}
+
+// Connexion à Jobber (OAuth)
+exports.jobberAuth = onRequest(async (req, res) => {
+  try {
+    const st = (await db.doc('meta/jobberState').get()).data() || {};
+    if (!req.query.code) {
+      if (!st.v || req.query.state !== st.v) return res.status(403).send('Lien expiré — recommence depuis l’app.');
+      return res.redirect('https://api.getjobber.com/api/oauth/authorize?' + new URLSearchParams({ client_id: process.env.JOBBER_CLIENT_ID, redirect_uri: JCB, state: st.v }));
+    }
+    if (req.query.state !== st.v) return res.status(403).send('Lien expiré — recommence depuis l’app.');
+    await jToken({ grant_type: 'authorization_code', code: String(req.query.code), redirect_uri: JCB });
+    await db.doc('meta/jobberState').delete();
+    await jStatus({ connected: true, err: null });
+    try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
+    res.redirect(APP + '#jobber-ok');
+  } catch (e) {
+    await jStatus({ err: String(e.message).slice(0, 400) });
+    res.status(500).send('Erreur Jobber : ' + String(e.message).slice(0, 300));
+  }
+});
+
+// Synchro aux 5 minutes (réutilise la même cédule que les rappels)
+exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, async () => {
+  try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
 });
