@@ -248,7 +248,7 @@ async function syncJobber() {
 }
 
 // Connexion à Jobber (OAuth)
-exports.jobberAuth = onRequest(async (req, res) => {
+exports.jobberAuth = onRequest({ timeoutSeconds: 300 }, async (req, res) => {
   try {
     const st = (await db.doc('meta/jobberState').get()).data() || {};
     if (!req.query.code) {
@@ -268,6 +268,6 @@ exports.jobberAuth = onRequest(async (req, res) => {
 });
 
 // Synchro aux 5 minutes (réutilise la même cédule que les rappels)
-exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, async () => {
+exports.jobberSync = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ, timeoutSeconds: 540 }, async () => {
   try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
 });
