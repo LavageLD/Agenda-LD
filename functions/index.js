@@ -160,14 +160,15 @@ function tz(iso) {
 const VFULL = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:15,after:$after,filter:{startAt:{after:$s,before:$e}}){
   nodes{id title startAt endAt allDay isComplete
     assignedUsers(first:5){nodes{id name{full first} email{raw}}}
-    job{title jobNumber client{name phones{number primary} emails{address primary}} property{address{street city province postalCode}}}}
+    job{id jobberWebUri title jobNumber client{name phones{number primary} emails{address primary}} property{address{street city province postalCode}}}}
   pageInfo{hasNextPage endCursor}}}`;
+const VMID = VFULL.replace('job{id jobberWebUri ', 'job{id ');
 const VMIN = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:15,after:$after,filter:{startAt:{after:$s,before:$e}}){
-  nodes{id title startAt endAt allDay isComplete assignedUsers(first:5){nodes{id name{full first}}}}
+  nodes{id title startAt endAt allDay isComplete assignedUsers(first:5){nodes{id name{full first}}} job{id}}
   pageInfo{hasNextPage endCursor}}}`;
 
 async function fetchVisits(token, s, e) {
-  for (const [q, mode] of [[VFULL, 'complet'], [VMIN, 'minimal']]) {
+  for (const [q, mode] of [[VFULL, 'complet'], [VMID, 'sans-lien'], [VMIN, 'minimal']]) {
     try {
       const out = []; let after = null;
       for (let i = 0; i < 60; i++) {
@@ -190,6 +191,10 @@ const svcName = (t, name) => {
   if (name) { const i = x.toLowerCase().indexOf(name.toLowerCase()); if (i >= 0) x = (x.slice(0, i) + x.slice(i + name.length)).trim(); }
   return x.replace(/^[\s\-—–:|·]+|[\s\-—–:|·]+$/g, '').trim();
 };
+const jobUrl = job => {
+  if (job.jobberWebUri) return job.jobberWebUri;
+  try { const n = Buffer.from(String(job.id || ''), 'base64').toString().match(/(\d+)$/); return n ? 'https://secure.getjobber.com/work_orders/' + n[1] : ''; } catch (e) { return ''; }
+};
 const pick = (arr, k) => { arr = arr || []; const p = arr.find(x => x.primary) || arr[0]; return p ? p[k] : ''; };
 
 async function syncJobber() {
@@ -199,7 +204,7 @@ async function syncJobber() {
   const now = Date.now();
   const s = new Date(now - 14 * 864e5).toISOString(), e = new Date(now + 120 * 864e5).toISOString();
   const { visits, mode } = await fetchVisits(token, s, e);
-  const hash = require('crypto').createHash('sha1').update('v2' + JSON.stringify(visits)).digest('hex');
+  const hash = require('crypto').createHash('sha1').update('v3' + JSON.stringify(visits)).digest('hex');
   const st = (await db.doc('meta/jobber').get()).data() || {};
   if (st.hash === hash && !st.err) return;
 
@@ -231,7 +236,7 @@ async function syncJobber() {
       assignees, hasTech: techs.length > 0,
       loc: [ad.street, ad.city, ad.province, ad.postalCode].filter(Boolean).join(', '),
       phone: pick(c.phones, 'number'), email: pick(c.emails, 'address'),
-      done: !!v.isComplete, updatedAt: now
+      jobUrl: jobUrl(job), done: !!v.isComplete, updatedAt: now
     };
     const old = have.get(id);
     if (!old) {
@@ -243,7 +248,7 @@ async function syncJobber() {
       });
     } else {
       const o = old.data();
-      const changed = ['title', 'svc', 'date', 'start', 'end', 'loc', 'phone', 'email', 'done', 'hasTech'].some(k => o[k] !== data[k]) || o.assignees.join() !== assignees.join();
+      const changed = ['title', 'svc', 'jobUrl', 'date', 'start', 'end', 'loc', 'phone', 'email', 'done', 'hasTech'].some(k => o[k] !== data[k]) || o.assignees.join() !== assignees.join();
       if (changed) batch.set(old.ref, data, { merge: true });
     }
     if (++n > 400) break;
