@@ -133,7 +133,14 @@ async function jAccess() {
   if (t.exp > Date.now()) return t.access;
   return (await jToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access;
 }
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function gql(token, query, variables) {
+  for (let k = 0; k < 6; k++) {
+    try { return await gql1(token, query, variables); }
+    catch (e) { if (!/THROTTLED/.test(e.message) || k === 5) throw e; await sleep(4000 * (k + 1)); }
+  }
+}
+async function gql1(token, query, variables) {
   const r = await fetch('https://api.getjobber.com/api/graphql', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'X-JOBBER-GRAPHQL-VERSION': JV },
@@ -150,20 +157,20 @@ function tz(iso) {
   return { ymd: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
 }
 
-const VFULL = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:40,after:$after,filter:{startAt:{after:$s,before:$e}}){
+const VFULL = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:15,after:$after,filter:{startAt:{after:$s,before:$e}}){
   nodes{id title startAt endAt allDay isComplete
-    assignedUsers{nodes{id name{full first} email{raw}}}
+    assignedUsers(first:5){nodes{id name{full first} email{raw}}}
     job{title jobNumber client{name phones{number primary} emails{address primary}} property{address{street city province postalCode}}}}
   pageInfo{hasNextPage endCursor}}}`;
-const VMIN = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:40,after:$after,filter:{startAt:{after:$s,before:$e}}){
-  nodes{id title startAt endAt allDay isComplete assignedUsers{nodes{id name{full first}}}}
+const VMIN = `query V($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){visits(first:15,after:$after,filter:{startAt:{after:$s,before:$e}}){
+  nodes{id title startAt endAt allDay isComplete assignedUsers(first:5){nodes{id name{full first}}}}
   pageInfo{hasNextPage endCursor}}}`;
 
 async function fetchVisits(token, s, e) {
   for (const [q, mode] of [[VFULL, 'complet'], [VMIN, 'minimal']]) {
     try {
       const out = []; let after = null;
-      for (let i = 0; i < 25; i++) {
+      for (let i = 0; i < 60; i++) {
         const d = await gql(token, q, { after, s, e });
         out.push(...d.visits.nodes);
         if (!d.visits.pageInfo.hasNextPage) break;
@@ -171,7 +178,7 @@ async function fetchVisits(token, s, e) {
       }
       return { visits: out, mode };
     } catch (err) {
-      if (mode === 'minimal') throw err;
+      if (mode === 'minimal' || /THROTTLED/.test(err.message)) throw err;
       await jStatus({ warn: String(err.message).slice(0, 400) });
     }
   }
