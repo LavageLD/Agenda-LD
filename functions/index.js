@@ -416,42 +416,98 @@ function family(n) {
   return raw ? raw.slice(0, 40) : 'Autres';
 }
 
-// calcule les ventes de jobs créées entre deux dates et réécrit ces journées-là
-async function statsWindow(token, start, end) {
+// ---- ventes = soumissions approuvées (total avec taxes, date d'approbation) ----
+let QF = null; // champs disponibles chez Jobber, découverts une fois
+async function quoteFields(token) {
+  if (QF) return QF;
+  let names = [];
+  try { const d = await gql(token, '{t:__type(name:"Quote"){fields{name}}}'); names = ((d.t && d.t.fields) || []).map(f => f.name); } catch (e) { }
+  const appr = ['approvedAt', 'approvedDate', 'acceptedAt', 'clientApprovedAt', 'transitionedAt', 'convertedAt'].find(f => names.includes(f)) || null;
+  QF = { appr, names: names.length };
+  return QF;
+}
+function quoteQueries(appr) {
+  const head = `query Q($after:String,$s:ISO8601DateTime!,$e:ISO8601DateTime!){quotes(first:20,after:$after,filter:{createdAt:{after:$s,before:$e}}){nodes{id title quoteStatus createdAt updatedAt ${appr || ''} amounts{total} salesperson{name{full}}`;
+  const tail = `} pageInfo{hasNextPage endCursor}}}`;
+  return [
+    ['complet', head + ` lineItems(first:15){nodes{name totalPrice}} jobs(first:2){nodes{createdAt invoices(first:3){nodes{amounts{total invoiceBalance}}}}}` + tail],
+    ['sans-factures', head + ` lineItems(first:15){nodes{name totalPrice}} jobs(first:2){nodes{createdAt}}` + tail],
+    ['minimal', head + ` lineItems(first:15){nodes{name totalPrice}}` + tail],
+    ['base', head + tail]
+  ];
+}
+const WON = ['approved', 'converted'];
+
+// lit les soumissions créées entre 2 dates; enregistre celles qui sont approuvées dans « sales »
+async function salesWindow(token, start, end) {
+  const qf = await quoteFields(token);
   const vars = { s: start.toISOString(), e: end.toISOString() };
-  let jobs = null, mode = '', warn = null;
-  for (const [m, q] of JOBQ) {
-    try { jobs = await pages(token, q, vars, 'jobs'); mode = m; break; }
+  let quotes = null, mode = '', warn = null;
+  for (const [m, q] of quoteQueries(qf.appr)) {
+    try { quotes = await pages(token, q, vars, 'quotes'); mode = m; break; }
     catch (e) { if (/THROTTLED/.test(e.message)) throw e; warn = String(e.message).slice(0, 300); }
   }
-  if (!jobs) throw new Error(warn || 'Jobs introuvables');
-  const days = {};
-  for (const j of jobs) {
-    if (!j.createdAt) continue;
-    const d = tz(j.createdAt).ymd, t = +j.total || 0;
-    const o = days[d] || (days[d] = { date: d, total: 0, count: 0, paid: 0, partial: 0, cashed: 0, owed: 0, sellers: {}, svcs: {} });
-    o.total += t; o.count++;
-    const sp = (j.salesperson && j.salesperson.name && j.salesperson.name.full) || 'Sans vendeur';
-    (o.sellers[sp] = o.sellers[sp] || { t: 0, n: 0 }).t += t; o.sellers[sp].n++;
-    const li = (j.lineItems && j.lineItems.nodes) || [];
-    if (isLightsJob(j, li)) o.svcs['Lumières de Noël'] = (o.svcs['Lumières de Noël'] || 0) + (li.length ? li.reduce((a, l) => a + (+l.totalPrice || 0), 0) : t);
-    else if (li.length) li.forEach(l => { const f = family(l.name); o.svcs[f] = (o.svcs[f] || 0) + (+l.totalPrice || 0); });
-    else o.svcs[family(j.title)] = (o.svcs[family(j.title)] || 0) + t;
-    const inv = (j.invoices && j.invoices.nodes) || [];
-    if (inv.length) {
-      const tot = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.total) || 0), 0), bal = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.invoiceBalance) || 0), 0);
-      if (bal <= 0.01) { o.paid++; o.cashed += tot; } else if (bal < tot) { o.partial++; o.cashed += tot - bal; o.owed += bal; } else o.owed += bal;
-      if (t > tot) o.owed += t - tot;
-    } else o.owed += t;
-  }
+  if (!quotes) throw new Error(warn || 'Soumissions introuvables');
   const lo = tz(start.toISOString()).ymd, hi = tz(end.toISOString()).ymd;
-  const old = await db.collection('statsDays').where('date', '>=', lo).where('date', '<=', hi).get();
+  const touched = new Set();
+  const old = await db.collection('sales').where('created', '>=', lo).where('created', '<=', hi).get();
+  const oldMap = new Map(old.docs.map(d => [d.id, d.data()]));
   let batch = db.batch(), n = 0;
   const flush = async () => { if (n) { await batch.commit(); batch = db.batch(); n = 0; } };
-  old.docs.forEach(d => { if (!days[d.id]) { batch.delete(d.ref); n++; } });
-  for (const d in days) { const x = days[d]; x.cashed = Math.round(x.cashed); x.owed = Math.round(x.owed); batch.set(db.collection('statsDays').doc(d), x); if (++n > 400) await flush(); }
+  const keep = new Set();
+  for (const q of quotes) {
+    if (!WON.includes(String(q.quoteStatus || '').toLowerCase())) continue;
+    const jobs = (q.jobs && q.jobs.nodes) || [];
+    const firstJob = jobs.map(x => x.createdAt).filter(Boolean).sort()[0];
+    const when = (qf.appr && q[qf.appr]) || firstJob || q.updatedAt || q.createdAt;
+    const date = tz(when).ymd, total = +(q.amounts && q.amounts.total) || 0;
+    const li = (q.lineItems && q.lineItems.nodes) || [];
+    const svcs = {};
+    if (isLightsJob(q, li)) svcs['Lumières de Noël'] = total;
+    else if (li.length) {
+      const sumL = li.reduce((a, l) => a + (+l.totalPrice || 0), 0) || 1;
+      li.forEach(l => { const f = family(l.name); svcs[f] = (svcs[f] || 0) + total * (+l.totalPrice || 0) / sumL; });
+    } else svcs[family(q.title)] = total;
+    let pay = 'none', cashed = 0, owed = total;
+    const inv = jobs.flatMap(x => (x.invoices && x.invoices.nodes) || []);
+    if (inv.length) {
+      const it = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.total) || 0), 0), bal = inv.reduce((a, i) => a + (+(i.amounts && i.amounts.invoiceBalance) || 0), 0);
+      cashed = Math.max(0, it - bal); owed = Math.max(0, total - cashed);
+      pay = bal <= 0.01 && it >= total - 1 ? 'paid' : cashed > 0 ? 'partial' : 'none';
+    }
+    const id = String(q.id).replace(/[^A-Za-z0-9]/g, '_');
+    const doc = { date, created: tz(q.createdAt).ymd, total, seller: (q.salesperson && q.salesperson.name && q.salesperson.name.full) || 'Sans vendeur', svcs, pay, cashed: Math.round(cashed), owed: Math.round(owed) };
+    keep.add(id); touched.add(date);
+    const o = oldMap.get(id); if (o && o.date !== date) touched.add(o.date);
+    if (!o || JSON.stringify(o) !== JSON.stringify(doc)) { batch.set(db.collection('sales').doc(id), doc); if (++n > 400) await flush(); }
+  }
+  old.docs.forEach(d => { if (!keep.has(d.id)) { touched.add(d.data().date); batch.delete(d.ref); n++; } });
   await flush();
-  return { count: jobs.length, mode, warn };
+  return { count: quotes.length, mode, warn, touched, appr: qf.appr };
+}
+
+// reconstruit les journées touchées à partir des ventes enregistrées
+async function rebuildDays(dates) {
+  const list = [...dates].filter(Boolean).sort();
+  if (!list.length) return;
+  const sales = (await db.collection('sales').where('date', '>=', list[0]).where('date', '<=', list[list.length - 1]).get()).docs.map(d => d.data());
+  let batch = db.batch(), n = 0;
+  for (const d of list) {
+    const xs = sales.filter(x => x.date === d);
+    const ref = db.collection('statsDays').doc(d);
+    if (!xs.length) { batch.delete(ref); n++; continue; }
+    const o = { date: d, total: 0, count: 0, paid: 0, partial: 0, cashed: 0, owed: 0, sellers: {}, svcs: {} };
+    xs.forEach(x => {
+      o.total += x.total; o.count++; o.cashed += x.cashed || 0; o.owed += x.owed || 0;
+      if (x.pay === 'paid') o.paid++; else if (x.pay === 'partial') o.partial++;
+      (o.sellers[x.seller] = o.sellers[x.seller] || { t: 0, n: 0 }).t += x.total; o.sellers[x.seller].n++;
+      for (const k in x.svcs) o.svcs[k] = (o.svcs[k] || 0) + x.svcs[k];
+    });
+    o.total = Math.round(o.total * 100) / 100;
+    for (const k in o.svcs) o.svcs[k] = Math.round(o.svcs[k]);
+    batch.set(ref, o); if (++n > 400) { await batch.commit(); batch = db.batch(); n = 0; }
+  }
+  if (n) await batch.commit();
 }
 
 let statsBusy = false;
@@ -463,21 +519,25 @@ async function syncStats() {
   try {
     const now = new Date(), { ymd } = local();
     let st = (await db.doc('meta/statsStatus').get()).data() || {};
-    if (st.ver !== 3) { st = {}; await db.doc('meta/statsStatus').set({ ver: 3, backfilled: false, backfillTo: null }, { merge: true }); }
+    if (st.ver !== 4) { st = {}; await db.doc('meta/statsStatus').set({ ver: 4, backfilled: false, backfillTo: null }, { merge: true });
+      const olds = await db.collection('statsDays').get(); let b = db.batch(), k = 0;
+      for (const d of olds.docs) { b.delete(d.ref); if (++k > 400) { await b.commit(); b = db.batch(); k = 0; } }
+      if (k) await b.commit(); }
     await sStatus({ running: true });
-    // 1) les 45 derniers jours, à chaque fois
-    const recentStart = new Date(+now - 45 * 864e5);
-    const r = await statsWindow(token, recentStart, new Date(+now + 864e5));
-    let warn = r.warn;
+    // 1) soumissions créées dans les 120 derniers jours (une approbation arrive rarement plus tard)
+    const recentStart = new Date(+now - 120 * 864e5);
+    const r = await salesWindow(token, recentStart, new Date(+now + 864e5));
+    let warn = r.warn, touched = r.touched;
     // 2) l'historique, un morceau de 2 mois par ronde (du 1er janvier de l'an passé jusqu'à il y a 45 jours)
     let cursor = st.backfillTo ? new Date(st.backfillTo + 'T12:00:00Z') : new Date(Date.UTC(now.getFullYear() - 1, 0, 1, 5));
     let done = !!st.backfilled;
     if (!done) {
       const stop = new Date(Math.min(+cursor + 60 * 864e5, +recentStart));
-      if (+cursor < +recentStart) await statsWindow(token, cursor, stop);
+      if (+cursor < +recentStart) { const b = await salesWindow(token, cursor, stop); b.touched.forEach(d => touched.add(d)); }
       cursor = stop;
       done = +cursor >= +recentStart;
     }
+    await rebuildDays(touched);
     // 3) closing rate du mois
     const m0 = new Date(Date.UTC(now.getFullYear(), now.getMonth(), 1, 5));
     let close = null, qSent = 0, qWon = 0;
@@ -494,7 +554,7 @@ async function syncStats() {
     const mt = month.reduce((a, x) => a + (x.total || 0), 0), mc = month.reduce((a, x) => a + (x.count || 0), 0);
     const goals = (await db.doc('meta/goals').get()).data() || {};
     await db.doc('stats/summary').set({ month: ym, sales: Math.round(mt), count: mc, avg: mc ? Math.round(mt / mc) : 0, close, qSent, qWon, goal: goals[ym] || 0, at: Date.now() });
-    await sStatus({ ok: true, err: null, running: false, warn: warn || null, mode: r.mode, jobs: r.count, backfillTo: cursor.toISOString().slice(0, 10), backfilled: done });
+    await sStatus({ ok: true, err: null, running: false, warn: warn || null, mode: r.mode, quotes: r.count, appr: r.appr || 'aucun (date de la job ou mise à jour)', backfillTo: cursor.toISOString().slice(0, 10), backfilled: done });
   } finally { statsBusy = false; }
 }
 
