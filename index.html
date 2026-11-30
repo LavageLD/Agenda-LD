@@ -605,6 +605,13 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=card style="margin-top:8px"><h4>Sur ce cell <span class=status>${canPush()?(Notification.permission==='granted'?'Activées ✓':Notification.permission==='denied'?'Bloquées':'Pas activées'):'Pas dispo'}</span></h4>
  <p>${canPush()?(Notification.permission==='denied'?'Débloque-les dans Réglages iPhone > Notifications > Agenda LD.':'Pour recevoir les notifs même quand l’app est fermée.'):'Ouvre l’app depuis ton écran d’accueil pour activer les notifs.'}</p>
  <div class=acts style="margin-top:10px">${canPush()&&Notification.permission!=='granted'&&Notification.permission!=='denied'?'<button class="btn pri" id=pOn>Activer</button>':''}<button class=btn id=tst>Tester une notif</button></div></div>
+ ${isOwner()?`<span class=fl>Widget iPhone — chiffres du mois</span>
+ <div class=card><ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.5">
+ <li>Installe <b>Scriptable</b> (gratuit).</li>
+ <li>Touche <b>Copier le code</b>.</li>
+ <li>Dans Scriptable : <b>+</b> en haut → colle → touche ▶ en bas → entre ton courriel et mot de passe de l’app.</li>
+ <li>Écran d’accueil : garde ton doigt → <b>+</b> → <b>Scriptable</b> → ajoute le widget → touche-le → <b>Script</b> : choisis celui que tu viens de créer.</li></ol>
+ <div class=acts style="margin-top:12px"><a class=btn href="https://apps.apple.com/app/scriptable/id1405459188" target=_blank rel=noopener style="text-decoration:none;display:inline-flex;align-items:center">1. Scriptable</a><button class="btn pri" id=wCopy>2. Copier le code</button></div></div>`:''}
  ${boss?`<span class=fl>Équipe</span>
  <div class=team>${S.users.map(u=>`<input class=in data-name="${esc(u.id)}" value="${esc(u.name)}" aria-label="Nom"><select class=in data-role="${esc(u.id)}" style="width:auto" ${u.id===S.me?'disabled':''}><option value=admin ${u.role==='admin'?'selected':''}>Patron</option><option value=tech ${u.role==='tech'?'selected':''}>Tech</option></select>`).join('')}</div>
  <p class=hint>Les 2 premiers comptes sont Patrons, les suivants arrivent comme Tech. Un tech voit seulement ses jobs et peut juste cocher.</p>
@@ -624,6 +631,11 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
  jobberCard();googleCard();
+ const wc=$('#wCopy');if(wc){let code='';fetch('widget/agenda-ld-widget.js',{cache:'no-store'}).then(r=>r.ok?r.text():'').then(t=>code=t).catch(()=>{});
+  wc.onclick=async()=>{if(!code){toast('Code pas encore chargé — réessaie dans 2 sec');return}
+   try{await navigator.clipboard.writeText(code);wc.textContent='Copié ✓ — va dans Scriptable';toast('Code copié ✓')}
+   catch(e){const ta=document.createElement('textarea');ta.value=code;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;top:0;opacity:0';document.body.appendChild(ta);ta.select();ta.setSelectionRange(0,code.length);
+    const ok=document.execCommand('copy');ta.remove();toast(ok?'Code copié ✓':'Copie bloquée — ouvre le lien du code et copie à la main');if(!ok)window.open('widget/agenda-ld-widget.js','_blank')}}}
  $('#tst').onclick=()=>{close();if(FB)db.notif({to:S.me,from:S.me,text:'Test : ta notif marche ✓',sub:'Agenda LD',at:Date.now(),read:true});toast('Test envoyé — ferme l’app pour voir la notif',true)};
  const pOn=$('#pOn');if(pOn)pOn.onclick=()=>{close();enablePush()};
  $('#out').onclick=()=>{close();logOut()};
