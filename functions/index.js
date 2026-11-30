@@ -10,8 +10,25 @@ const db = admin.firestore();
 const APP = 'https://lavageld.github.io/Agenda-LD/';
 const TZ = 'America/Toronto';
 
-// Envoie une notif à tous les cells d'une personne
+// pause de notifs de chaque personne (22 h à 6 h par défaut)
+const hm = t => { const [h, m] = String(t || '').split(':').map(Number); return h * 60 + (m || 0); };
+function quiet(prefs) {
+  const p = prefs || {};
+  if (p.quietOn === false) return false;
+  const a = hm(p.quietStart || '22:00'), b = hm(p.quietEnd || '06:00'), m = local().min;
+  return a === b ? false : a > b ? (m >= a || m < b) : (m >= a && m < b);
+}
+// Envoie une notif — ou la garde pour la fin de la pause (une seule par sujet)
 async function push(uid, title, body) {
+  const u = (await db.collection('users').doc(uid).get()).data() || {};
+  if (quiet(u.prefs)) {
+    const key = uid + '_' + require('crypto').createHash('sha1').update(title).digest('hex').slice(0, 16);
+    await db.collection('pushQueue').doc(key).set({ uid, title, body, at: Date.now() });
+    return;
+  }
+  return pushNow(uid, title, body);
+}
+async function pushNow(uid, title, body) {
   const snap = await db.collection('users').doc(uid).collection('tokens').get();
   if (snap.empty) return;
   const tokens = snap.docs.map(d => d.data().token);
@@ -56,14 +73,16 @@ function fireAt(it, today) {
 }
 const when = it => (it.start ? it.start.replace(':', ' h ') : 'aujourd’hui');
 
-// 2) Rappels — vérifie aux 5 minutes. Rien entre 22 h et 6 h.
-const NIGHT_START = 22 * 60, DAY_START = 6 * 60;
+// 2) Rappels — vérifie aux 5 minutes (la pause de chacun est gérée dans push)
 exports.reminders = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, async () => {
   const { ymd, min } = local();
-  if (min >= NIGHT_START || min < DAY_START) return; // la nuit : on attend
-  const now = abs(ymd, min), nowMs = Date.now();
-  // à 6 h, on rattrape les rappels tombés pendant la nuit (s'ils sont encore utiles)
-  const lookback = min < DAY_START + 15 ? now - abs(ymd, DAY_START) + 8 * 60 : 15;
+  const now = abs(ymd, min), nowMs = Date.now(), lookback = 15;
+  // notifs en attente : on les envoie à ceux dont la pause est finie
+  const q = await db.collection('pushQueue').get();
+  if (!q.empty) {
+    const us = new Map((await db.collection('users').get()).docs.map(d => [d.id, d.data()]));
+    await Promise.all(q.docs.map(async d => { const x = d.data(); if (quiet((us.get(x.uid) || {}).prefs)) return; await pushNow(x.uid, x.title, x.body); await d.ref.delete(); }));
+  }
   const day = n => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + n)).toISOString().slice(0, 10);
   const col = db.collection('items');
   const [near, late] = await Promise.all([

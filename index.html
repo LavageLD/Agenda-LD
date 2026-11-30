@@ -600,6 +600,8 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><h2>${esc(me.name)}</h2><p class=hint style="margin-top:-6px">${esc(me.email||'')} · ${FB?'<b style="color:#0f8a7e">En ligne ✓</b>':'<b style="color:var(--late)">Mode local (pas synchronisé)</b>'} · ${S.users.length} compte${S.users.length>1?'s':''}</p>
  <span class=fl>Mes notifications <span style="font-weight:500">— juste pour toi</span></span>
  <div>${PREFS.filter(([k])=>boss||!['jobber','google'].includes(k)).map(([k,l,d])=>`<label class=tg><span>${l}${d?`<small>${d}</small>`:''}</span><input type=checkbox data-pref="${k}" ${me.prefs[k]?'checked':''}></label>`).join('')}</div>
+ <label class=tg><span>Pause de notifs<small>Rien pendant ces heures-là — tout arrive à la fin</small></span><input type=checkbox id=qOn ${me.prefs.quietOn===false?'':'checked'}></label>
+ <div class=row id=qRow style="margin:2px 0 6px;${me.prefs.quietOn===false?'display:none':''}"><label><span class=fl style="margin:0 0 4px">De</span><input class=in type=time id=qS value="${esc(me.prefs.quietStart||'22:00')}"></label><label><span class=fl style="margin:0 0 4px">À</span><input class=in type=time id=qE value="${esc(me.prefs.quietEnd||'06:00')}"></label></div>
  <div class=card style="margin-top:8px"><h4>Sur ce cell <span class=status>${canPush()?(Notification.permission==='granted'?'Activées ✓':Notification.permission==='denied'?'Bloquées':'Pas activées'):'Pas dispo'}</span></h4>
  <p>${canPush()?(Notification.permission==='denied'?'Débloque-les dans Réglages iPhone > Notifications > Agenda LD.':'Pour recevoir les notifs même quand l’app est fermée.'):'Ouvre l’app depuis ton écran d’accueil pour activer les notifs.'}</p>
  <div class=acts style="margin-top:10px">${canPush()&&Notification.permission!=='granted'&&Notification.permission!=='denied'?'<button class="btn pri" id=pOn>Activer</button>':''}<button class=btn id=tst>Tester une notif</button></div></div>
@@ -617,6 +619,8 @@ function openSettings(){const a=admins(),me=U(S.me),boss=me.role==='admin';
  <div class=acts><button class="btn del" id=out>Se déconnecter</button><button class="btn pri" data-close>Fermer</button></div>`;
  sheet.hidden=false;
  panel.querySelectorAll('[data-pref]').forEach(c=>c.onchange=()=>{me.prefs[c.dataset.pref]=c.checked;db.user(me.id,{prefs:me.prefs})});
+ const saveQ=()=>{me.prefs.quietOn=$('#qOn').checked;me.prefs.quietStart=$('#qS').value||'22:00';me.prefs.quietEnd=$('#qE').value||'06:00';$('#qRow').style.display=me.prefs.quietOn?'':'none';db.user(me.id,{prefs:me.prefs});toast(me.prefs.quietOn?`Pas de notifs de ${me.prefs.quietStart} à ${me.prefs.quietEnd}`:'Pause de notifs désactivée')};
+ $('#qOn').onchange=saveQ;$('#qS').onchange=saveQ;$('#qE').onchange=saveQ;
  panel.querySelectorAll('[data-name]').forEach(i=>i.onchange=()=>db.user(i.dataset.name,{name:i.value.trim()||'?'}));
  panel.querySelectorAll('[data-role]').forEach(i=>i.onchange=()=>db.user(i.dataset.role,{role:i.value}));
  jobberCard();googleCard();
