@@ -149,7 +149,7 @@ textarea.in{min-height:70px;resize:vertical}
 .btn{min-height:50px;padding:10px 18px;border-radius:14px;font-weight:700;border:1.5px solid var(--line)}
 .btn.pri{background:var(--accent);border-color:var(--accent);color:#06222c;flex:1;font-size:17px}
 .btn.del{color:var(--late);border-color:color-mix(in srgb,var(--late) 40%,var(--line))}
-form.task-mode .ev-only{display:none}
+form.task-mode .ev-only{display:none}form:not(.task-mode) .task-only{display:none}
 .dt{border-left:4px solid var(--c);padding-left:12px;margin-bottom:6px}.dt h2{margin:0 0 2px}
 .who{display:flex;flex-wrap:wrap;gap:6px 12px;margin:8px 0 0;font-size:14px}.who span{display:flex;align-items:center;gap:5px}
 .acts2{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin-top:14px}
@@ -362,7 +362,7 @@ function render(){
 const fail=e=>{console.error(e);toast('Pas sauvegardé — vérifie ta connexion')};
 const withTech=o=>({...o,hasTech:o.assignees.some(x=>U(x).role==='tech'),updatedAt:Date.now()});
 const db={
- create(o){const x=withTech({source:'app',done:false,doneOn:null,createdBy:S.me,...o});
+ create(o){const x=withTech({source:'app',done:false,doneOn:null,createdBy:S.me,createdAt:Date.now(),...o});
   if(FB){const r=FB.fs.doc(FB.fs.collection(FB.db,'items'));FB.fs.setDoc(r,x).catch(fail)}else{S.items.push({id:nid(),...x});saveLocal();render()}},
  update(it,o){const x=withTech(o);if(FB)FB.fs.updateDoc(FB.fs.doc(FB.db,'items',it.id),x).catch(fail);else{Object.assign(it,x);saveLocal();render()}},
  remove(it){if(FB)FB.fs.deleteDoc(FB.fs.doc(FB.db,'items',it.id)).catch(fail);else{S.items=S.items.filter(i=>i!==it);saveLocal();render()}},
@@ -525,6 +525,8 @@ function editGoal(){const gk=sp==='year'?String(scur.getFullYear()):ymd(scur).sl
  $('#gF').onsubmit=async e=>{e.preventDefault();const v=Math.max(0,parseInt(String(new FormData(e.target).get('g')).replace(/\D/g,''))||0);GOALS[gk]=v;close();render();
   if(FB)try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','goals'),{[gk]:v},{merge:true});FB.fs.setDoc(FB.fs.doc(FB.db,'meta','statsPing'),{at:Date.now(),by:S.me}).catch(()=>{})}catch(x){console.error(x);toast('Pas sauvegardé')}}}
 
+// rappel répété : 2 h par défaut sur les tâches
+const rep=x=>x.type!=='task'?0:x.repeat==null?2:+x.repeat;
 /* ---- formulaire (ajout rapide) ---- */
 const panel=$('#panel'),sheet=$('#sheet');
 const close=()=>{sheet.hidden=true};
@@ -544,6 +546,8 @@ function openForm(it,pre={}){
  <div class=opts id=qd><label><input type=radio name=qd value="${t0}" ${x.date===t0?'checked':''}><span>Aujourd'hui</span></label><label><input type=radio name=qd value="${t1}" ${x.date===t1?'checked':''}><span>Demain</span></label></div>
  <div class="row dtm" style="margin-top:8px"><label><span class=fl style="margin:0 0 4px">Date</span><input class=in type=date name=date value="${esc(x.date)}" required></label>
  <div class=row style="gap:6px"><label><span class=fl style="margin:0 0 4px">Début</span><input class=in type=time name=start value="${esc(x.start)}"></label><label class=ev-only><span class=fl style="margin:0 0 4px">Fin</span><input class=in type=time name=end value="${esc(x.end)}"></label></div></div>
+ <div class=task-only><span class=fl>Me le rappeler aux <span style="font-weight:500">— tant que pas cochée, pas la nuit</span></span>
+ <div class=opts>${[[0,'Jamais'],[1,'1 h'],[2,'2 h'],[3,'3 h'],[4,'4 h']].map(([v,l])=>`<label><input type=radio name=repeat value=${v} ${rep(x)===v?'checked':''}><span>${l}</span></label>`).join('')}</div></div>
  <span class=fl>Pour qui <span style="font-weight:500">— décoche pour du perso</span></span>
  <div class=opts>${a.concat(techs()).map(u=>`<label><input type=checkbox name=as value="${esc(u.id)}" ${has(u.id)?'checked':''}><span>${esc(u.name)}${u.role==='tech'?' <small style="font-weight:500;color:var(--mute)">&nbsp;tech</small>':''}</span></label>`).join('')}</div>
  ${a.length<2?'<p class=hint>Ton partenaire et tes techs vont apparaître ici dès qu’ils auront créé leur compte dans l’app.</p>':''}
@@ -567,7 +571,7 @@ function openForm(it,pre={}){
  const del=$('#del');if(del)del.onclick=()=>{if(del.dataset.ok){db.remove(it);close();toast('Supprimé')}else{del.dataset.ok=1;del.textContent='Sûr ?'}};
  f.onsubmit=e=>{e.preventDefault();const fd=new FormData(f),type=fd.get('type'),as=fd.getAll('as');
   if(!as.length){toast('Choisis au moins une personne');return}
-  const o={type,title:fd.get('title').trim()||'Sans titre',date:fd.get('date'),start:fd.get('start')||'',end:type==='event'?fd.get('end')||'':'',assignees:as,reminder:fd.get('reminder'),loc:fd.get('loc').trim(),phone:fd.get('phone').trim(),email:fd.get('email').trim(),notes:fd.get('notes').trim()};
+  const o={type,title:fd.get('title').trim()||'Sans titre',date:fd.get('date'),start:fd.get('start')||'',end:type==='event'?fd.get('end')||'':'',assignees:as,reminder:fd.get('reminder'),repeat:type==='task'?+(fd.get('repeat')||0):0,loc:fd.get('loc').trim(),phone:fd.get('phone').trim(),email:fd.get('email').trim(),notes:fd.get('notes').trim()};
   if(isNew){db.create(o);as.forEach(x=>notify(x,'assign',o.title,`Nouvel${type==='task'?'le tâche':' événement'} de ${U(S.me).name} · ${fmtS(o.date)}${o.start?' · '+o.start:''}`))}
   else{as.filter(x=>!it.assignees.includes(x)).forEach(x=>notify(x,'assign',o.title,`${U(S.me).name} t’a ajouté · ${fmtS(o.date)}`));db.update(it,o)}
   close();
@@ -583,7 +587,7 @@ function openDetail(it){
   it.email&&act('mailto:'+it.email,'mail','Courriel',it.email)].filter(Boolean);
  const jb=it.jobUrl&&/^https:\/\/[a-z0-9.-]*getjobber\.com\//i.test(it.jobUrl)?`<a class="act jbl" href="${esc(it.jobUrl)}" target="_blank" rel="noopener"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg><span><b>Ouvrir dans Jobber</b><small>Voir la job au complet</small></span></a>`:'';
  panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button><div class="dt${perso(it)?' perso':''}" style="--c:${colorOf(it)}">${perso(it)?PB:''}<h2>${esc(it.title)}</h2>${it.svc?`<p style="margin:2px 0 4px;font-weight:600">${esc(it.svc)}</p>`:''}
- <p class=hint>${it.type==='task'?'Tâche · ':''}${fmtS(disp(it))}${it.start?' · '+esc(it.start):''}${it.end?'–'+esc(it.end):''}${src?` · <u class="g${src==='Jobber'?' jb':''}">${src}</u>`:''}</p>
+ <p class=hint>${it.type==='task'?'Tâche · '+(rep(it)?`rappel aux ${rep(it)} h · `:''):''}${fmtS(disp(it))}${it.start?' · '+esc(it.start):''}${it.end?'–'+esc(it.end):''}${src?` · <u class="g${src==='Jobber'?' jb':''}">${src}</u>`:''}</p>
  <p class=who>${it.assignees.map(x=>`<span><i class=av>${esc(U(x).name[0])}</i>${esc(U(x).name)}</span>`).join('')}</p></div>
  ${jb?`<div style="margin-top:14px">${jb}</div>`:''}
  ${acts.length?`<div class=acts2>${acts.join('')}</div>`:''}

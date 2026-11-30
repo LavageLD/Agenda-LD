@@ -56,10 +56,14 @@ function fireAt(it, today) {
 }
 const when = it => (it.start ? it.start.replace(':', ' h ') : 'aujourd’hui');
 
-// 2) Rappels — vérifie aux 5 minutes
+// 2) Rappels — vérifie aux 5 minutes. Rien entre 22 h et 6 h.
+const NIGHT_START = 22 * 60, DAY_START = 6 * 60;
 exports.reminders = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, async () => {
   const { ymd, min } = local();
-  const now = abs(ymd, min);
+  if (min >= NIGHT_START || min < DAY_START) return; // la nuit : on attend
+  const now = abs(ymd, min), nowMs = Date.now();
+  // à 6 h, on rattrape les rappels tombés pendant la nuit (s'ils sont encore utiles)
+  const lookback = min < DAY_START + 15 ? now - abs(ymd, DAY_START) + 8 * 60 : 15;
   const day = n => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + n)).toISOString().slice(0, 10);
   const col = db.collection('items');
   const [near, late] = await Promise.all([
@@ -71,18 +75,32 @@ exports.reminders = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, as
   const users = await db.collection('users').get();
   const U = new Map(users.docs.map(d => [d.id, d.data()]));
   const jobs = [];
+  const send = (it, title, body) => (it.assignees || []).forEach(uid => {
+    const p = (U.get(uid) || {}).prefs || {};
+    if (p.remind === false) return;
+    jobs.push(push(uid, title, body));
+  });
   docs.forEach(d => {
-    const it = d.data();
+    const it = d.data(), upd = {};
+    // a) rappel ponctuel (avant l'heure, la veille, le matin)
     const t = fireAt(it, ymd);
-    if (t == null || t > now || t <= now - 15) return;
-    const key = String(t);
-    if (it.remindedAt === key) return;
-    jobs.push(d.ref.update({ remindedAt: key }));
-    (it.assignees || []).forEach(uid => {
-      const p = (U.get(uid) || {}).prefs || {};
-      if (p.remind === false) return;
-      jobs.push(push(uid, 'Rappel · ' + it.title, it.type === 'task' ? 'Tâche à faire' : 'À ' + when(it) + (it.loc ? ' · ' + it.loc : '')));
-    });
+    if (t != null && t <= now && t > now - lookback && it.remindedAt !== String(t)) {
+      const startAbs = it.start ? abs(it.date, toMin(it.start)) : null;
+      if (it.type === 'task' || startAbs == null || startAbs >= now) send(it, 'Rappel · ' + it.title, it.type === 'task' ? 'Tâche à faire' : 'À ' + when(it) + (it.loc ? ' · ' + it.loc : ''));
+      upd.remindedAt = String(t);
+    }
+    // b) tâche pas cochée : on relance aux X heures (2 h par défaut) à partir de sa création
+    if (it.type === 'task' && it.date <= ymd) {
+      const every = it.repeat == null ? (it.source && it.source !== 'app' ? 0 : 2) : +it.repeat;
+      if (every > 0) {
+        const since = it.lastNag || it.createdAt || it.updatedAt || nowMs;
+        if (nowMs - since >= every * 3600e3 - 2 * 60e3) {
+          send(it, 'À faire · ' + it.title, `Pas encore cochée — rappel aux ${every} h`);
+          upd.lastNag = nowMs;
+        }
+      }
+    }
+    if (Object.keys(upd).length) jobs.push(d.ref.update(upd));
   });
   await Promise.all(jobs);
 });
