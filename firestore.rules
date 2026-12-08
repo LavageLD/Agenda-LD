@@ -32,6 +32,8 @@ service cloud.firestore {
     match /meta/goals { allow read, write: if isOwner(); }
     match /meta/statsStatus { allow read: if isOwner(); }
     match /meta/statsPing { allow write: if isOwner(); }
+    // Idées : Danick + Louka seulement
+    match /ideas/{id} { allow read, write: if isOwner(); }
 
     match /users/{uid} {
       allow read: if signedIn();
