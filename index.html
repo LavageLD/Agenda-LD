@@ -199,6 +199,9 @@ background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--c) 14%,var(-
 .st>*{flex:none}.chips{display:flex;gap:6px;overflow-x:auto}
 .chips button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:1.5px solid var(--line);background:var(--card);font-weight:700;font-size:14px}
 .chips button[aria-pressed=true]{background:var(--band);border-color:var(--band);color:#fff}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--line);border-radius:14px}
+.seg button{min-height:42px;border:0;border-radius:11px;background:transparent;font-weight:800;font-size:15px;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink,inherit);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .k{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px}
 .k h3{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600}
 .big{font-size:clamp(34px,10vw,46px);font-weight:800;line-height:1;letter-spacing:-.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -363,6 +366,7 @@ function title(){if(view==='month')return MON[cur.getMonth()]+' '+cur.getFullYea
 
 function render(){
  if(view==='stats'&&isOwner()&&!STATS&&!window.__sl){window.__sl=1;loadStats().finally(()=>window.__sl=0)}
+ if(view==='stats'&&isOwner()&&sv==='site'&&!SITE&&!window.__ss){window.__ss=1;loadSite().finally(()=>window.__ss=0)}
  if(view==='stats'&&isOwner()){$('#ttl').textContent='Chiffres';$('#sub').textContent=statsSub();document.querySelectorAll('#nav [data-v]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===view));$('#meBtn').textContent=U(S.me).name[0];badge();pushUI();$('#app').innerHTML=statsView();return}
  if(view==='ideas'&&isOwner()){ideasListen();lsSet('ald-iseen',String(Date.now()));ideaBadge();$('#ttl').textContent='Idées';$('#sub').textContent='Toi et '+((OWNERS||[]).filter(u=>u!==S.me).map(u=>U(u).name)[0]||'ton partenaire');document.querySelectorAll('#nav [data-v]').forEach(b=>b.setAttribute('aria-pressed','false'));$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#app').innerHTML=ideasView();
   const f=$('#ideaF');f.onsubmit=e=>{e.preventDefault();const t=$('#ideaT').value.trim();if(!t){$('#ideaT').focus();return}ideaAdd(t,icatNew);$('#ideaT').value='';toast('Idée ajoutée ✓')};
@@ -479,13 +483,13 @@ function logIn(id){S.me=id;saveLocal();($('#login').hidden=true,document.documen
 
 /* ---- chiffres ---- */
 const money=n=>new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD',maximumFractionDigits:0}).format(Math.round(n||0));
-let sp=lsGet('ald-sp')||'month',scur=new Date(),STATS=null,GOALS={},SUM=null,SST={},OWNERS=null;
+let sv=lsGet('ald-sv')||'ventes',SITE=null,sp=lsGet('ald-sp')||'month',scur=new Date(),STATS=null,GOALS={},SUM=null,SST={},OWNERS=null;
 // Chiffres : seulement Danick + Louka (les 2 comptes fondateurs)
 const isOwner=()=>FB?!!(OWNERS&&OWNERS.includes(S.me)):!isTech();
 function prange(p,d){if(p==='day'){const a=ymd(d);return[a,a]}if(p==='week'){const m=monday(d);return[ymd(m),ymd(add(m,6))]}
  if(p==='month')return[ymd(new Date(d.getFullYear(),d.getMonth(),1)),ymd(new Date(d.getFullYear(),d.getMonth()+1,0))];return[d.getFullYear()+'-01-01',d.getFullYear()+'-12-31']}
 function prev(p,d){return p==='day'?add(d,-1):p==='week'?add(d,-7):p==='month'?new Date(d.getFullYear(),d.getMonth()-1,1):new Date(d.getFullYear()-1,0,1)}
-function stepStats(dir){scur=dir<0?prev(sp,scur):sp==='day'?add(scur,1):sp==='week'?add(scur,7):sp==='month'?new Date(scur.getFullYear(),scur.getMonth()+1,1):new Date(scur.getFullYear()+1,0,1);loadStats()}
+function stepStats(dir){scur=dir<0?prev(sp,scur):sp==='day'?add(scur,1):sp==='week'?add(scur,7):sp==='month'?new Date(scur.getFullYear(),scur.getMonth()+1,1):new Date(scur.getFullYear()+1,0,1);sv==='site'?loadSite():loadStats()}
 function statsSub(){const [a,b]=prange(sp,scur),t=new Date();
  if(sp==='day')return ymd(scur)===ymd(t)?"Aujourd'hui":fmtS(a);if(sp==='week')return a===ymd(monday(t))?'Cette semaine':fmtS(a)+' – '+fmtS(b);
  if(sp==='month')return MON[scur.getMonth()]+' '+scur.getFullYear();return 'Année '+scur.getFullYear()}
@@ -495,7 +499,9 @@ function sum(a,b){const days=(STATS||[]).filter(x=>x.date>=a&&x.date<=b),o={tota
   for(const k in d.svcs||{})o.svcs[k]=(o.svcs[k]||0)+d.svcs[k]});return o}
 // jours de vente restants (lun–sam), aujourd'hui compris
 function daysLeft(b){let n=0,d=new Date();const end=parse(b);while(d<=end){if(d.getDay()!==0)n++;d=add(d,1)}return n}
-function statsView(){
+function statsView(){return (sv==='site'?siteView():ventesView()).replace('<div class=st>','<div class=st>'+secTabs())}
+function secTabs(){return `<div class="seg">${[['ventes','Ventes'],['site','Site web']].map(([v,l])=>`<button data-sv="${v}" aria-pressed="${sv===v}">${l}</button>`).join('')}</div>`}
+function ventesView(){
  if(!STATS)return `<div class=st><p class=src style="margin-top:40px">Chargement des chiffres…</p></div>`;
  const [a,b]=prange(sp,scur),[pa,pb]=prange(sp,prev(sp,scur)),o=sum(a,b),po=sum(pa,pb),avg=o.count?o.total/o.count:0;
  const dlt=po.total?Math.round((o.total-po.total)/po.total*100):null;
@@ -519,6 +525,59 @@ function statsView(){
  <section class=k><h3>D’où vient l’argent</h3>${svc.length?svc.map(([n,v],i)=>`<div class=rk><em style="color:${COL[i%7]}">●</em><b>${esc(n)}</b><strong>${money(v)}</strong><div class=bar><i style="width:${v/vmax*100}%;background:${COL[i%7]}"></i></div><small>${Math.round(v/vt*100)} % des revenus</small></div>`).join(''):'<p class=hint style="margin:0">Rien pour cette période.</p>'}</section>
  <section class=k><h3>Argent</h3><div class=g2 style="border:0;margin:0;padding:0"><div><small>Encaissé</small><b style="color:var(--c-jobber)">${money(o.cashed)}</b></div><div><small>À recevoir</small><b style="color:var(--c-tech)">${money(o.owed)}</b></div></div></section>
  <p class=src>${FB?`Données Jobber · ventes = soumissions approuvées, taxes incluses${SST.at?` · mis à jour il y a ${Math.max(1,Math.round((Date.now()-SST.at)/60000))} min`:''}${SST.err?`<br><b style="color:var(--late)">Erreur : ${esc(SST.err)}</b>`:''}${SST.running?'<br>Calcul en cours…':''}${SST.backfilled===false&&SST.backfillTo?`<br>Historique récupéré jusqu’au ${esc(SST.backfillTo)} (ça continue tout seul)`:''}${SST.warn?`<br><span style="color:var(--c-tech)">${esc(SST.warn)}</span>`:''}${!SST.at?'<br>Premier calcul en cours — reviens dans 2 minutes.':''}`:'Aperçu — chiffres de démonstration'}</p></div>`}
+/* ---- Site web : visites, formulaire, réservations (lavageld.com) ---- */
+function siteSum(a,b){const o={tot:{},pages:{},canaux:{},app:{},lang:{},entree:{}};
+ const addT=(dst,src)=>{for(const k in src||{})dst[k]=(dst[k]||0)+(src[k]||0)};
+ (SITE||[]).filter(d=>d.date>=a&&d.date<=b).forEach(d=>{addT(o.tot,d.tot);
+  for(const[k,v]of Object.entries(d.pages||{}))addT(o.pages[k]=o.pages[k]||{},v);
+  for(const[k,v]of Object.entries(d.canaux||{}))addT(o.canaux[k]=o.canaux[k]||{},v);
+  for(const[k,v]of Object.entries(d.appareils||{}))addT(o.app[k]=o.app[k]||{},v);
+  for(const[k,v]of Object.entries(d.langues||{}))addT(o.lang[k]=o.lang[k]||{},v);
+  addT(o.entree,d.pagesEntree)});return o}
+const pct=(x,y)=>y?Math.round(x/y*1000)/10:0;
+const PNOM={'':'Accueil','lavage-de-vitres':'Lavage de vitres','nettoyage-de-gouttieres':'Gouttières','lavage-de-revetement-exterieur':'Revêtement','remise-a-neuf-de-pave-uni':'Pavé uni','lavage-a-pression':'Lavage à pression','lavage-de-toiture':'Toiture','deneigement-de-toiture':'Déneigement','lumieres-de-noel':'Lumières de Noël','reservation':'Réservation','contact':'Contact','services':'Services','secteurs':'Secteurs','notre-travail':'Réalisations','avis':'Avis','a-propos':'À propos',
+ 'window-cleaning':'Window cleaning','gutter-cleaning':'Gutter cleaning','house-washing':'House washing','paver-restoration':'Paver restoration','pressure-washing':'Pressure washing','roof-cleaning':'Roof cleaning','roof-snow-removal':'Roof snow removal','christmas-lights':'Christmas lights','booking':'Booking','service-areas':'Service areas','our-work':'Our work','reviews':'Reviews','about':'About',
+ 'saint-lazare':'Saint-Lazare','vaudreuil-dorion':'Vaudreuil-Dorion','hudson':'Hudson','rigaud':'Rigaud','vaudreuil-sur-le-lac':'Vaudreuil-sur-le-Lac','l-ile-cadieux':'L’Île-Cadieux','pincourt':'Pincourt','l-ile-perrot':'L’Île-Perrot','notre-dame-de-l-ile-perrot':'N.-D.-de-l’Île-Perrot','les-cedres':'Les Cèdres','coteau-du-lac':'Coteau-du-Lac','les-coteaux':'Les Coteaux','saint-clet':'Saint-Clet','salaberry-de-valleyfield':'Valleyfield','senneville':'Senneville','sainte-anne-de-bellevue':'Sainte-Anne-de-Bellevue','baie-d-urfe':'Baie-D’Urfé','beaconsfield':'Beaconsfield','kirkland':'Kirkland'};
+const nPage=p=>{const en=/^\/en(\/|$)/.test(p),parts=p.replace(/^\/en/,'').split('/').filter(Boolean);const t=parts.length?parts.map(x=>PNOM[x]||x.replace(/-/g,' ')).join(' · '):'Accueil';return (en?'EN · ':'')+t};
+function siteView(){
+ if(!SITE)return `<div class=st><p class=src style="margin-top:40px">Chargement des chiffres du site…</p></div>`;
+ const [a,b]=prange(sp,scur),[pa,pb]=prange(sp,prev(sp,scur)),o=siteSum(a,b),po=siteSum(pa,pb),t=o.tot,pt=po.tot;
+ const ses=t.sessions||0,vues=t.vue||0,e1=t.etape1||0,e2=t.etape2||0,res=t.reservation||0,conv=pct(res,ses);
+ const dl=pt.reservation?Math.round((res-pt.reservation)/pt.reservation*100):null;
+ const plab={day:'hier',week:'la semaine passée',month:'le mois passé',year:"l'an passé"}[sp];
+ const fun=[['Visites',ses,'#7f97a3'],['Ont commencé le formulaire',e1,'#2f5fd0'],['Ont donné leur adresse',e2,'#8a63d2'],['Visite réservée',res,'#2e9e5b']];
+ const can=Object.entries(o.canaux).sort((x,y)=>(y[1].reservation||0)-(x[1].reservation||0)||(y[1].sessions||0)-(x[1].sessions||0));
+ const pages=Object.entries(o.pages).filter(([k,v])=>v.vue).sort((x,y)=>(y[1].reservation||0)-(x[1].reservation||0)||(y[1].etape1||0)-(x[1].etape1||0)||(y[1].vue||0)-(x[1].vue||0)).slice(0,12);
+ const ent=Object.entries(o.entree).sort((x,y)=>y[1]-x[1]).slice(0,8),emax=ent[0]?ent[0][1]:1;
+ const COLC={'Meta (pub)':'#2f5fd0','Meta (gratuit)':'#6f8fe8','Google (pub)':'#e8743b','Google (recherche)':'#2e9e5b','Direct':'#7f97a3'};
+ const app=['cell','ordi','tablette'].map(k=>[k,(o.app[k]||{}).sessions||0]),appT=app.reduce((x,y)=>x+y[1],0)||1;
+ const lg=[['fr','Français'],['en','Anglais']].map(([k,l])=>[l,(o.lang[k]||{}).vue||0]),lgT=lg.reduce((x,y)=>x+y[1],0)||1;
+ if(!vues)return `<div class=st><div class=chips>${[['day',"Aujourd'hui"],['week','Semaine'],['month','Mois'],['year','Année']].map(([v,l])=>`<button data-sp="${v}" aria-pressed="${sp===v}">${l}</button>`).join('')}</div>
+  <section class=k><h3>Site web · ${esc(statsSub().toLowerCase())}</h3><p class=hint style="margin:0">Aucune visite enregistrée pour cette période. Les chiffres commencent à rentrer dès que des gens visitent lavageld.com.</p></section></div>`;
+ return `<div class=st>
+ <div class=chips>${[['day',"Aujourd'hui"],['week','Semaine'],['month','Mois'],['year','Année']].map(([v,l])=>`<button data-sp="${v}" aria-pressed="${sp===v}">${l}</button>`).join('')}</div>
+ <section class="k hero"><h3>Visites réservées sur le site · ${esc(statsSub().toLowerCase())}</h3><div class=big>${res}</div>
+  ${dl!==null?`<span class=delta>${dl>=0?'▲':'▼'} ${Math.abs(dl)} % vs ${plab}</span>`:''}
+  <div class=trio><div><small>Visites</small><b>${ses}</b></div><div><small>Pages vues</small><b>${vues}</b></div><div><small>Taux de réservation</small><b>${conv} %</b></div></div></section>
+ <section class=k><h3>Entonnoir du formulaire</h3>${fun.map(([l,v,c],i)=>`<div class=rk><em style="color:${c}">${i+1}</em><b>${l}</b><strong>${v}</strong><div class=bar><i style="width:${ses?Math.max(2,v/ses*100):0}%;background:${c}"></i></div><small>${i?`${pct(v,fun[i-1][1])} % de l’étape d’avant · `:''}${pct(v,ses)} % des visites</small></div>`).join('')}</section>
+ <section class=k><h3>D’où viennent les visites</h3>${can.map(([k,v])=>{const c=COLC[k]||(/Physique/.test(k)?'#d4a017':'#0f8a7e'),s2=v.sessions||0;return `<div class=rk><em style="color:${c}">●</em><b>${esc(k)}</b><strong>${v.reservation||0} rés.</strong><div class=bar><i style="width:${ses?s2/ses*100:0}%;background:${c}"></i></div><small>${s2} visites · ${v.etape1||0} formulaires commencés · ${pct(v.reservation||0,s2)} % réservent</small></div>`}).join('')}</section>
+ <section class=k><h3>Les pages qui convertissent</h3>${pages.map(([k,v],i)=>`<div class=rk><em>${i+1}</em><b style="font-size:14.5px">${esc(nPage(k))}</b><strong>${v.reservation||0} rés.</strong><small>${v.vue||0} vues · ${v.etape1||0} formulaires · ${pct(v.reservation||0,v.vue||0)} % des vues réservent</small></div>`).join('')}</section>
+ <section class=k><h3>Pages d’arrivée</h3>${ent.map(([k,v])=>`<div class=rk><em>›</em><b style="font-size:14.5px">${esc(nPage(k))}</b><strong>${v}</strong><div class=bar><i style="width:${v/emax*100}%;background:var(--accent)"></i></div></div>`).join('')}</section>
+ <section class=k><h3>Appareils et langues</h3><div class=g2 style="border:0;margin:0;padding:0">${app.map(([k,v])=>`<div><small>${k[0].toUpperCase()+k.slice(1)}</small><b>${Math.round(v/appT*100)} %</b></div>`).join('')}</div>
+  <div class=g2>${lg.map(([l,v])=>`<div><small>${l}</small><b>${Math.round(v/lgT*100)} %</b></div>`).join('')}</div></section>
+ <p class=src>Données de lavageld.com · sans cookies, aucun robot compté · une visite = une session de navigation${FB?'':'<br><b>Exemple : données fictives</b>'}</p></div>`}
+function demoSite(){const out=[],R=(i=>()=>(i=(i*9301+49297)%233280)/233280)(3),pg=['/','/lavage-de-vitres','/lavage-de-vitres/saint-lazare','/lavage-de-vitres/vaudreuil-dorion','/nettoyage-de-gouttieres/hudson','/lumieres-de-noel','/en/window-cleaning/kirkland','/lavage-de-toiture','/reservation'],cn=['Meta (pub)','Google (recherche)','Direct','Physique : porte','Google (pub)'];
+ for(let d=add(new Date(),-120);d<=new Date();d=add(d,1)){const day={date:ymd(d),tot:{},pages:{},canaux:{},appareils:{},langues:{},pagesEntree:{}};const inc=(o,k,n)=>o[k]=(o[k]||0)+n;
+  const n=Math.round(20+R()*40);for(let i=0;i<n;i++){const p=pg[Math.floor(R()*pg.length)],c=cn[Math.floor(R()*R()*cn.length)],v=1+Math.floor(R()*3),e1=R()<.12,e2=e1&&R()<.7,r=e2&&R()<.75,dv=R()<.7?'cell':R()<.85?'ordi':'tablette',l=p.startsWith('/en')?'en':'fr';
+   inc(day.tot,'sessions',1);inc(day.tot,'vue',v);inc(day.pagesEntree,p,1);const P=day.pages[p]=day.pages[p]||{},C=day.canaux[c]=day.canaux[c]||{},A=day.appareils[dv]=day.appareils[dv]||{},L=day.langues[l]=day.langues[l]||{};
+   inc(P,'vue',v);inc(C,'sessions',1);inc(C,'vue',v);inc(A,'sessions',1);inc(L,'vue',v);
+   for(const[k,ok]of[['etape1',e1],['etape2',e2],['reservation',r]])if(ok){inc(day.tot,k,1);inc(P,k,1);inc(C,k,1)}}
+  out.push(day)}return out}
+async function loadSite(){render();
+ if(!FB){SITE=demoSite();render();return}
+ try{const y=scur.getFullYear(),q=FB.fs.query(FB.fs.collection(FB.db,'siteDays'),FB.fs.where('date','>=',(y-1)+'-01-01'),FB.fs.where('date','<=',y+'-12-31'));
+  SITE=(await FB.fs.getDocs(q)).docs.map(d=>d.data())}catch(e){console.error(e);SITE=SITE||[];toast('Chiffres du site pas disponibles')}
+ render()}
 function demoStats(){const out=[],y=new Date().getFullYear(),R=(i=>()=>(i=(i*9301+49297)%233280)/233280)(7);
  const sellers=['Danick','Louka','David'],svcs=['Lavage de vitres','Softwash revêtement','Soffites, fascias et gouttières','Pavé uni','Sable polymère','Toiture','Lumières de Noël C9'];
  for(let d=new Date(y,0,1);d<=new Date();d=add(d,1)){if(d.getDay()===0)continue;const m=d.getMonth(),season=m>=3&&m<=9?1:m>=10?0.8:0.15,n=Math.round(R()*4*season);
@@ -727,6 +786,7 @@ document.addEventListener('click',e=>{
  const ifb=e.target.closest('[data-ifil]');if(ifb){ifil=ifb.dataset.ifil;lsSet('ald-ifil',ifil);render();return}
  const idn=e.target.closest('[data-idone]');if(idn){const i=IDEAS.find(x=>x.id===idn.dataset.idone);if(i){ideaUpd(i,{done:!i.done,doneAt:!i.done?Date.now():null});toast(!i.done?'Faite ✓':'Remise dans la liste')}return}
  const ied=e.target.closest('[data-iedit]');if(ied){const i=IDEAS.find(x=>x.id===ied.dataset.iedit);if(i)ideaEdit(i);return}
+ const svB=e.target.closest('[data-sv]');if(svB){sv=svB.dataset.sv;lsSet('ald-sv',sv);render();if(sv==='site'&&!SITE)loadSite();return}
  const spB=e.target.closest('[data-sp]');if(spB){sp=spB.dataset.sp;lsSet('ald-sp',sp);scur=new Date();render();return}
  if(e.target.closest('#goalB')){editGoal();return}
  if(e.target.closest('#tbar')){tOpen=!tOpen;render();return}
