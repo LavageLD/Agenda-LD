@@ -29,6 +29,8 @@ service cloud.firestore {
     // Chiffres
     match /statsDays/{d} { allow read: if isOwner(); }
     match /stats/{d} { allow read: if isOwner(); }
+    match /siteDays/{d} { allow read: if isOwner(); }
+    match /siteLeads/{d} { allow read: if isOwner(); }
     match /meta/goals { allow read, write: if isOwner(); }
     match /meta/statsStatus { allow read: if isOwner(); }
     match /meta/statsPing { allow write: if isOwner(); }

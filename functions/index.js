@@ -600,3 +600,45 @@ exports.statsNow = onDocumentWritten({ document: 'meta/statsPing', timeoutSecond
   try { await syncStats(); }
   catch (e) { await sStatus({ err: String(e.message).slice(0, 400), running: false }); }
 });
+
+// =====================================================================
+// SITE — visites, formulaire et réservations de lavageld.com
+// Le site envoie : vue, etape1, etape2, reservation. On garde des totaux
+// par jour dans « siteDays » (aucun cookie, aucune donnée personnelle),
+// et les réservations dans « siteLeads » pour relier plus tard la source
+// d'un client aux ventes Jobber (lu seulement par Danick et Louka).
+// =====================================================================
+const SITE_OK = /^https:\/\/(www\.)?lavageld\.com$|^https:\/\/([a-z0-9-]+\.)?site-lavageld\.pages\.dev$|^http:\/\/localhost(:\d+)?$/;
+const BOT = /bot|crawl|spider|slurp|preview|lighthouse|headless|pingdom|uptime/i;
+const TYPES = ['vue', 'etape1', 'etape2', 'reservation'];
+const clean = (v, n = 60) => String(v == null ? '' : v).replace(/[\u0000-\u001f]/g, '').trim().slice(0, n);
+
+exports.track = onRequest({ maxInstances: 5, memory: '256MiB', timeoutSeconds: 20 }, async (req, res) => {
+  const origin = req.get('origin') || '';
+  if (SITE_OK.test(origin)) { res.set('Access-Control-Allow-Origin', origin); res.set('Vary', 'Origin'); }
+  if (req.method === 'OPTIONS') { res.set('Access-Control-Allow-Methods', 'POST'); res.set('Access-Control-Allow-Headers', 'Content-Type'); return res.status(204).end(); }
+  if (req.method !== 'POST' || !SITE_OK.test(origin) || BOT.test(req.get('user-agent') || '')) return res.status(204).end();
+  let b = {};
+  try { b = typeof req.body === 'object' && req.body && !Buffer.isBuffer(req.body) && Object.keys(req.body).length ? req.body : JSON.parse(String(req.rawBody || '{}')); } catch (e) { return res.status(204).end(); }
+  const t = TYPES.includes(b.t) ? b.t : null;
+  if (!t) return res.status(204).end();
+  const page = (clean(b.p, 120).replace(/\.html$/, '').replace(/[?#].*$/, '').replace(/\/$/, '') || '/');
+  const canal = clean(b.c, 30) || 'Direct';
+  const lang = b.l === 'en' ? 'en' : 'fr';
+  const dev = /Mobi|Android|iPhone/i.test(req.get('user-agent') || '') ? 'cell' : /iPad|Tablet/i.test(req.get('user-agent') || '') ? 'tablette' : 'ordi';
+  const day = local().ymd;
+  const inc = admin.firestore.FieldValue.increment(1);
+  const o = { date: day, tot: { [t]: inc }, pages: { [page]: { [t]: inc } }, canaux: { [canal]: { [t]: inc } }, langues: { [lang]: { [t]: inc } }, appareils: { [dev]: { [t]: inc } } };
+  if (t === 'vue' && b.n === 1) { o.tot.sessions = inc; o.canaux[canal].sessions = inc; o.appareils[dev].sessions = inc; o.pagesEntree = { [page]: inc }; }
+  try {
+    await db.collection('siteDays').doc(day).set(o, { merge: true });
+    if (t === 'reservation' || t === 'etape1') {
+      const id = clean(b.sid, 40).replace(/[^A-Za-z0-9_-]/g, '');
+      const base = { date: day, at: Date.now(), page, canal, lang, dev, courriel: clean(b.e, 120).toLowerCase() };
+      if (id) await db.collection('siteLeads').doc(id).set(t === 'reservation'
+        ? { ...base, reserve: true, services: clean(b.s, 120), budget: clean(b.b, 40), ville: clean(b.v, 60), rdv: clean(b.r, 40) }
+        : { ...base, etape1: true }, { merge: true });
+    }
+  } catch (e) { console.error(e); }
+  res.status(204).end();
+});
