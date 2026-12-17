@@ -732,17 +732,20 @@ async function suggest(conv, msgs) {
 async function suggest1(conv, msgs, model) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('Clé Claude manquante sur le serveur');
-  const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + (m.x || ((m.media || []).length ? '[photo/vidéo]' : ''))).join('\n');
-  const sys = `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
+  const mail = conv.ch === 'mail';
+  const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + (mail && m.subj ? '[Objet : ' + m.subj + '] ' : '') + (String(m.x || '').slice(0, 1500) || ((m.media || []).length ? '[pièce jointe]' : ''))).join('\n');
+  const sys = mail ? `Tu rédiges des réponses courriel pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
+Écris 3 réponses différentes au dernier courriel du client : r1 courte et directe, r2 chaleureuse et un peu plus complète, r3 qui propose un appel ou une visite.
+Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Commence par « Bonjour » (avec le prénom si on le connaît) puis une ligne vide. Max 600 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature (elle est ajoutée automatiquement). Pas d'emojis.` : `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
 Écris 3 réponses différentes au dernier message du client : r1 courte et directe, r2 chaleureuse et un peu plus complète, r3 qui propose un appel ou une visite.
 Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Max 300 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature. Pas d'emojis sauf si le client en met.`;
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 500, system: sys,
+    body: JSON.stringify({ model, max_tokens: mail ? 900 : 500, system: sys,
       tools: [{ name: 'reponses', description: 'Les 3 réponses texto proposées', input_schema: { type: 'object', properties: { r1: { type: 'string' }, r2: { type: 'string' }, r3: { type: 'string' } }, required: ['r1', 'r2', 'r3'] } }],
       tool_choice: { type: 'tool', name: 'reponses' },
-      messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}\n\nDonne les 3 réponses.` }] })
+      messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}${mail ? ' <' + (conv.email || '') + '>' : ''}\n\nConversation :\n${hist}\n\nDonne les 3 réponses.` }] })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('Claude ' + r.status + ' : ' + ((j.error && j.error.message) || JSON.stringify(j).slice(0, 160)));
@@ -862,7 +865,7 @@ exports.smsSend = onCall({ maxInstances: 5, minInstances: 1, memory: '256MiB', t
 exports.smsSugg = onCall({ maxInstances: 3, timeoutSeconds: 60 }, async req => {
   const uid = req.auth && req.auth.uid;
   if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès aux textos');
-  const id = String((req.data || {}).id || '').replace(/\D/g, '');
+  const id = String((req.data || {}).id || '').replace(/[^a-z0-9]/gi, '');
   if (!id) throw new HttpsError('invalid-argument', 'Conversation manquante');
   await refreshSugg(db.collection('convs').doc(id));
   return { ok: true };
@@ -916,7 +919,7 @@ exports.gcalStart = onCall({ maxInstances: 2 }, async req => {
   const connected = (await db.doc('private/gcalTokens').get()).exists;
   if (!process.env.GOOGLE_CLIENT_ID) return { connected, ready: false };
   const st = require('crypto').randomBytes(16).toString('hex');
-  await db.doc('private/gcalState').set({ v: st, at: Date.now() });
+  await db.doc('private/gcalState').set({ v: st, at: Date.now(), kind: 'gcal' });
   const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: GCB,
     response_type: 'code', scope: 'https://www.googleapis.com/auth/calendar.events', access_type: 'offline', prompt: 'consent', state: st });
   return { connected, ready: true, url };
@@ -929,6 +932,7 @@ exports.gcalAuth = onRequest({ maxInstances: 2 }, async (req, res) => {
       body: new URLSearchParams({ code: String(req.query.code), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: GCB, grant_type: 'authorization_code' }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok || !j.refresh_token) throw new Error((j.error_description || j.error || r.status) + '');
+    if (st.kind === 'gmail') return res.redirect(await gmailSaved(j));
     await db.doc('private/gcalTokens').set({ refresh: j.refresh_token, access: j.access_token, exp: Date.now() + 50 * 60000 });
     await db.doc('private/gcalState').delete();
     res.redirect(SMS_APP + '#gcal-ok');
@@ -941,7 +945,7 @@ exports.smsBook = onCall({ maxInstances: 3, timeoutSeconds: 30 }, async req => {
   const d = req.data || {}, clean = (v, n) => String(v || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
   const title = clean(d.title, 120), date = clean(d.date, 10), start = clean(d.start, 5), end = clean(d.end, 5), notes = clean(d.notes, 800);
   if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || (start && !/^\d{2}:\d{2}$/.test(start)) || (end && !/^\d{2}:\d{2}$/.test(end))) throw new HttpsError('invalid-argument', 'Titre, date ou heure invalide');
-  const cid = String(d.conv || '').replace(/\D/g, '');
+  const cid = String(d.conv || '').replace(/[^a-z0-9]/gi, '');
   const c = cid ? ((await db.collection('convs').doc(cid).get()).data() || {}) : {};
   const phone = c.phone ? fmtTel(c.phone) : '', email = c.email || '', loc = c.addr || '';
   const desc = [phone && 'Tél : ' + phone, email && 'Courriel : ' + email, notes].filter(Boolean).join('\n');
@@ -968,4 +972,212 @@ exports.smsBook = onCall({ maxInstances: 3, timeoutSeconds: 30 }, async req => {
   const ref = id ? db.collection('items').doc(id) : db.collection('items').doc();
   await ref.set(item);
   return { ok: true, agenda: true, gcal, gErr };
+});
+
+// =====================================================================
+// COURRIELS — la boîte Gmail de Lavage LD dans Textos LD (adresse prise du compte connecté)
+// gmailStart (bouton dans le profil) → Google → gcalAuth → private/gmailTokens
+// mailPoll (chaque minute) lit les nouveaux courriels de la boîte Principale
+// → convs/m… (ch: 'mail') ; mailSend répond dans le même fil Gmail.
+// =====================================================================
+const GAPI = 'https://gmail.googleapis.com/gmail/v1/users/me/';
+const SIGN = '\n\nL’équipe Lavage LD\n438-701-1416';
+const mailId = e => 'm' + require('crypto').createHash('sha1').update(String(e).toLowerCase().trim()).digest('hex').slice(0, 20);
+
+async function gmAccess() {
+  const d = await db.doc('private/gmailTokens').get();
+  if (!d.exists) return null;
+  const t = d.data();
+  if (t.access && t.exp > Date.now()) return t.access;
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, refresh_token: t.refresh, grant_type: 'refresh_token' }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('Google ' + r.status + ' ' + (j.error_description || j.error || ''));
+  await d.ref.set({ access: j.access_token, exp: Date.now() + 50 * 60000 }, { merge: true });
+  return j.access_token;
+}
+async function gm(tok, path, opt = {}) {
+  const r = await fetch(GAPI + path, { ...opt, headers: { Authorization: 'Bearer ' + tok, ...(opt.body ? { 'Content-Type': 'application/json' } : {}) } });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error('Gmail ' + r.status + ' ' + ((j.error && j.error.message) || '')); e.status = r.status; throw e; }
+  return j;
+}
+// retour de Google après « Connecter Gmail »
+async function gmailSaved(j) {
+  const prof = await gm(j.access_token, 'profile');
+  await db.doc('private/gmailTokens').set({ refresh: j.refresh_token, access: j.access_token, exp: Date.now() + 50 * 60000 });
+  await db.doc('private/gmailState').set({ historyId: prof.historyId, addr: String(prof.emailAddress).toLowerCase(), err: '', at: Date.now() });
+  await db.doc('private/gcalState').delete();
+  return SMS_APP + '#gmail-ok';
+}
+exports.gmailStart = onCall({ maxInstances: 2 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès');
+  const [tk, gs] = await Promise.all([db.doc('private/gmailTokens').get(), db.doc('private/gmailState').get()]);
+  const { err = '', addr: box = '' } = gs.data() || {};
+  if (!process.env.GOOGLE_CLIENT_ID) return { connected: tk.exists, ready: false, err, box };
+  const st = require('crypto').randomBytes(16).toString('hex');
+  await db.doc('private/gcalState').set({ v: st, at: Date.now(), kind: 'gmail' });
+  const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: GCB, response_type: 'code',
+    scope: 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send', access_type: 'offline', prompt: 'select_account consent', state: st });
+  return { connected: tk.exists, ready: true, url, err, box };
+});
+
+// --- lire un courriel ---
+const b64d = s => Buffer.from(String(s || '').replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf-8');
+const hdr = (m, n) => { const h = ((m.payload || {}).headers || []).find(x => x.name.toLowerCase() === n.toLowerCase()); return h ? h.value : ''; };
+function addr(v) {
+  const s = String(v || '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/)[0] || '';
+  const m = s.match(/<([^>]+)>/), email = (m ? m[1] : s).trim().toLowerCase();
+  const name = (m ? s.slice(0, s.indexOf('<')) : '').replace(/^["'\s]+|["'\s]+$/g, '').trim();
+  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? { email, name: name.includes('@') ? '' : name } : null;
+}
+function parts(p, out = []) { if (!p) return out; out.push(p); (p.parts || []).forEach(x => parts(x, out)); return out; }
+function htmlText(h) {
+  return String(h).replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, '').replace(/<blockquote[\s\S]*$/i, '').replace(/<div class="gmail_quote[\s\S]*$/i, '')
+    .replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li|tr|h\d)>/gi, '\n').replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+}
+function stripQuote(t) {
+  t = String(t).replace(/\r/g, '');
+  const cut = t.search(/\n[^\n]*(?:Le |On )[^\n]*(?:\n[^\n]*){0,2}?(?:a\s+écrit|wrote)\s*:|\n-{2,}\s*(?:Original Message|Message d'origine)|\n_{8,}\n|\n(?:De|From)\s*:.*\n(?:(?:Envoyé|Sent|Date)\s*:)/i);
+  if (cut > 0) t = t.slice(0, cut);
+  return t.split('\n').filter(l => !/^\s*>/.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function bodyOf(m) {
+  const ps = parts(m.payload);
+  const plain = ps.find(p => p.mimeType === 'text/plain' && p.body && p.body.data && !p.filename);
+  const html = ps.find(p => p.mimeType === 'text/html' && p.body && p.body.data && !p.filename);
+  const raw = plain ? b64d(plain.body.data) : html ? htmlText(b64d(html.body.data)) : (m.snippet || '');
+  return stripQuote(raw).slice(0, 5000);
+}
+// pièces jointes (on saute les petits logos de signature)
+const files = m => parts(m.payload).filter(p => p.filename && p.body && p.body.attachmentId && !(/^image\//.test(p.mimeType) && (p.body.size || 0) < 15000));
+const BULK = /(no-?reply|do-?not-?reply|mailer-daemon|postmaster|notifications?@|bounce)/i;
+const SKIPL = ['SPAM', 'TRASH', 'CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL', 'CATEGORY_UPDATES', 'CATEGORY_FORUMS'];
+
+async function jobberByEmail(email) {
+  const token = await jAccess();
+  if (!token) return null;
+  const d = await gql(token, `query C($q:String!){clients(first:5,searchTerm:$q){nodes{id name jobberWebUri
+    emails{address primary} phones{number primary} billingAddress{street city}}}}`, { q: email });
+  const c = ((d && d.clients && d.clients.nodes) || []).find(x => (x.emails || []).some(e => String(e.address).toLowerCase() === email)) || null;
+  if (!c) return null;
+  const ph = (c.phones || []).find(p => p.primary) || (c.phones || [])[0];
+  const a = c.billingAddress || {};
+  return { name: c.name || '', phone: ph ? e164(ph.number) : '', addr: [a.street, a.city].filter(Boolean).join(', '), jobberUrl: c.jobberWebUri || '' };
+}
+
+async function mailIngest(tok, gid, own) {
+  const m = await gm(tok, 'messages/' + gid + '?format=full');
+  const labels = m.labelIds || [];
+  const t = +m.internalDate || Date.now(), subj = hdr(m, 'Subject').slice(0, 200), x = bodyOf(m);
+  const media = files(m).map(p => ({ type: p.mimeType || '', name: String(p.filename).slice(0, 100) }));
+  const mLabel = media.length ? '📎 ' + media.length + (media.length > 1 ? ' pièces jointes' : ' pièce jointe') : '';
+  if (labels.includes('SENT')) {
+    // envoyé depuis Gmail directement : on l'ajoute seulement à une conversation qui existe
+    const to = addr(hdr(m, 'To'));
+    if (!to || to.email === own) return;
+    const ref = db.collection('convs').doc(mailId(to.email)), mref = ref.collection('msgs').doc(gid);
+    const [c, old] = await Promise.all([ref.get(), mref.get()]);
+    if (!c.exists || old.exists) return;
+    await mref.set({ f: 'us', x, subj, media, t, sid: gid, byName: 'Gmail' });
+    await ref.update({ last: { f: 'us', x: (x || mLabel).slice(0, 200), t, byName: 'Gmail' }, updatedAt: t, waitingSince: null, remindLevel: 0, sugg: [] });
+    return;
+  }
+  if (!labels.includes('INBOX') || labels.some(l => SKIPL.includes(l))) return;
+  if (hdr(m, 'List-Unsubscribe') || /bulk|list|junk/i.test(hdr(m, 'Precedence')) || /auto-(replied|generated)/i.test(hdr(m, 'Auto-Submitted'))) return;
+  const from = addr(hdr(m, 'From')), rt = addr(hdr(m, 'Reply-To'));
+  const who = rt && rt.email !== own && !BULK.test(rt.email) ? { email: rt.email, name: rt.name || (from && from.email === rt.email ? from.name : '') } : from;
+  if (!who || who.email === own || BULK.test(who.email)) return;
+  const id = mailId(who.email), ref = db.collection('convs').doc(id), mref = ref.collection('msgs').doc(gid);
+  if ((await mref.get()).exists) return;
+  await mref.set({ f: 'them', x, subj, media, t, sid: gid });
+  const snap = await ref.get(), c = snap.data() || {};
+  const upd = { ch: 'mail', box: own || '', email: who.email, last: { f: 'them', x: (x || mLabel).slice(0, 200), t }, updatedAt: t, subj, gthread: m.threadId, gmsgid: hdr(m, 'Message-ID') || hdr(m, 'Message-Id') };
+  if (!snap.exists) Object.assign(upd, { name: who.name || '', phone: '', addr: '', jobberUrl: '', seen: {}, sugg: [] });
+  if (!c.waitingSince) Object.assign(upd, { waitingSince: t, remindLevel: 0 });
+  await ref.set(upd, { merge: true });
+  const jobs = [smsTeam().then(team => Promise.all(team.filter(u => (u.prefs || {}).sms !== false && !quiet(u.prefs))
+    .map(u => smsPush(u, '✉️ ' + (c.name || who.name || who.email), ((subj ? subj + ' · ' : '') + (x || mLabel)).slice(0, 140), id))))];
+  if (!c.jobberAt || t - c.jobberAt > 7 * 864e5) jobs.push(jobberByEmail(who.email).then(j => ref.set({ ...(j && j.name ? j : {}), jobberAt: t }, { merge: true }))
+    .catch(e => { console.error('jobber', e.message); return ref.set({ jobberAt: t }, { merge: true }); }));
+  jobs.push(refreshSugg(ref, { ...c, ...upd }));
+  await Promise.all(jobs);
+}
+
+exports.mailPoll = onSchedule({ schedule: 'every 1 minutes', timeZone: TZ, timeoutSeconds: 120, maxInstances: 1 }, async () => {
+  const sref = db.doc('private/gmailState');
+  let tok;
+  try { tok = await gmAccess(); } catch (e) { await sref.set({ err: 'Connexion Gmail expirée : reconnecte Gmail dans ton profil (' + e.message.slice(0, 80) + ')' }, { merge: true }); return; }
+  if (!tok) return;
+  const st = (await sref.get()).data() || {};
+  try {
+    if (!st.historyId || !st.addr) { const p = await gm(tok, 'profile'); await sref.set({ historyId: st.historyId || p.historyId, addr: String(p.emailAddress).toLowerCase(), err: '' }, { merge: true }); return; }
+    const ids = []; let page = '', newest = st.historyId;
+    do {
+      const j = await gm(tok, 'history?' + new URLSearchParams({ startHistoryId: st.historyId, historyTypes: 'messageAdded', maxResults: '200', ...(page ? { pageToken: page } : {}) }));
+      (j.history || []).forEach(h => (h.messagesAdded || []).forEach(a => { if (a.message && !ids.includes(a.message.id)) ids.push(a.message.id); }));
+      newest = j.historyId || newest; page = j.nextPageToken || '';
+    } while (page && ids.length < 300);
+    for (const gid of ids) { try { await mailIngest(tok, gid, st.addr); } catch (e) { if (e.status !== 404) console.error('mail', gid, e.message); } }
+    await sref.set({ historyId: newest, err: '', at: Date.now() }, { merge: true });
+  } catch (e) {
+    if (e.status === 404) { const p = await gm(tok, 'profile'); await sref.set({ historyId: p.historyId }, { merge: true }); return; }
+    console.error('mailPoll', e.message); await sref.set({ err: String(e.message).slice(0, 160) }, { merge: true });
+  }
+});
+
+// --- répondre ---
+const encH = v => /[^\x20-\x7e]/.test(v) ? '=?UTF-8?B?' + Buffer.from(v, 'utf-8').toString('base64') + '?=' : v;
+function rawMail({ from, to, subj, text, replyTo }) {
+  const h = [`From: ${encH('Lavage LD')} <${from}>`, `To: ${to}`, `Subject: ${encH(subj)}`, 'MIME-Version: 1.0',
+    'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64'];
+  if (replyTo) h.push('In-Reply-To: ' + replyTo, 'References: ' + replyTo);
+  const b = Buffer.from(text.replace(/\r?\n/g, '\r\n'), 'utf-8').toString('base64').replace(/.{76}/g, '$&\r\n');
+  return Buffer.from(h.join('\r\n') + '\r\n\r\n' + b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+exports._rawMail = rawMail; exports._stripQuote = stripQuote; exports._addr = addr; exports._htmlText = htmlText;
+exports.mailSend = onCall({ maxInstances: 5, timeoutSeconds: 30 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès');
+  const id = String((req.data || {}).id || '').replace(/[^a-z0-9]/gi, ''), text = String((req.data || {}).text || '').trim().slice(0, 5000);
+  if (!/^m[0-9a-f]{20}$/.test(id) || !text) throw new HttpsError('invalid-argument', 'Message ou conversation manquant');
+  const ref = db.collection('convs').doc(id);
+  const [cs, ms] = await Promise.all([ref.get(), db.collection('users').doc(uid).get()]);
+  const c = cs.data() || {}, me = ms.data() || {};
+  if (!cs.exists || c.ch !== 'mail' || !c.email) throw new HttpsError('not-found', 'Conversation introuvable');
+  let tok; try { tok = await gmAccess(); } catch (e) { throw new HttpsError('unavailable', 'Reconnecte Gmail dans ton profil'); }
+  if (!tok) throw new HttpsError('failed-precondition', 'Gmail pas connecté : va dans ton profil');
+  const own = ((await db.doc('private/gmailState').get()).data() || {}).addr;
+  if (!own) throw new HttpsError('failed-precondition', 'Gmail pas encore prêt, réessaie dans une minute');
+  const subj = c.subj ? (/^(re|tr|fw|fwd)\s*:/i.test(c.subj) ? c.subj : 'Re: ' + c.subj) : 'Lavage LD';
+  let sent;
+  try { sent = await gm(tok, 'messages/send', { method: 'POST', body: JSON.stringify({ raw: rawMail({ from: own, to: c.email, subj, text: text + SIGN, replyTo: c.gmsgid }), ...(c.gthread ? { threadId: c.gthread } : {}) }) }); }
+  catch (e) { throw new HttpsError('unavailable', e.message); }
+  const t = Date.now();
+  await ref.collection('msgs').doc(sent.id).set({ f: 'us', x: text, subj, t, sid: sent.id, by: uid, byName: me.name || '' });
+  await ref.update({ last: { f: 'us', x: text.slice(0, 200), t, byName: me.name || '' }, updatedAt: t, waitingSince: null, remindLevel: 0, sugg: [], gthread: sent.threadId || c.gthread || '', [`seen.${uid}`]: t });
+  return { ok: true };
+});
+
+// --- pièces jointes : le serveur les va chercher dans Gmail ---
+exports.mailMedia = onRequest({ maxInstances: 5, memory: '512MiB', timeoutSeconds: 60 }, async (req, res) => {
+  try {
+    const { c, m, i, t } = req.query;
+    const tk = await admin.auth().verifyIdToken(String(t || ''));
+    if (!(await canSms(tk.uid))) return res.status(403).send('Pas accès');
+    const d = await db.collection('convs').doc(String(c).replace(/[^a-z0-9]/gi, '')).collection('msgs').doc(String(m).replace(/[^A-Za-z0-9]/g, '')).get();
+    if (!d.exists) return res.status(404).send('Introuvable');
+    const tok = await gmAccess();
+    const msg = await gm(tok, 'messages/' + d.id + '?format=full');
+    const p = files(msg)[+i || 0];
+    if (!p) return res.status(404).send('Introuvable');
+    const a = await gm(tok, 'messages/' + d.id + '/attachments/' + p.body.attachmentId);
+    const buf = Buffer.from(String(a.data).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+    res.set('Content-Type', p.mimeType || 'application/octet-stream');
+    res.set('Content-Disposition', 'inline; filename="' + String(p.filename).replace(/[^\w.\- ]/g, '_') + '"');
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.send(buf);
+  } catch (e) { console.error('mailMedia', e.message); res.status(401).send('Connexion requise'); }
 });
