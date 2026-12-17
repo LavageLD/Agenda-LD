@@ -734,22 +734,37 @@ async function suggest1(conv, msgs, model) {
   if (!key) throw new Error('Clé Claude manquante sur le serveur');
   const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + (m.x || ((m.media || []).length ? '[photo/vidéo]' : ''))).join('\n');
   const sys = `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
-Écris 3 réponses différentes au dernier message du client : 1) courte et directe, 2) chaleureuse et un peu plus complète, 3) qui propose un appel ou une visite.
-Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Max 300 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature. Pas d'emojis sauf si le client en met.
-Réponds UNIQUEMENT avec un tableau JSON de 3 chaînes.`;
+Écris 3 réponses différentes au dernier message du client : r1 courte et directe, r2 chaleureuse et un peu plus complète, r3 qui propose un appel ou une visite.
+Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Max 300 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature. Pas d'emojis sauf si le client en met.`;
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model, max_tokens: 400, system: sys,
-      messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}` }] })
+    body: JSON.stringify({ model, max_tokens: 500, system: sys,
+      tools: [{ name: 'reponses', description: 'Les 3 réponses texto proposées', input_schema: { type: 'object', properties: { r1: { type: 'string' }, r2: { type: 'string' }, r3: { type: 'string' } }, required: ['r1', 'r2', 'r3'] } }],
+      tool_choice: { type: 'tool', name: 'reponses' },
+      messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}\n\nDonne les 3 réponses.` }] })
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error('Claude ' + r.status + ' : ' + ((j.error && j.error.message) || JSON.stringify(j).slice(0, 160)));
-  const t = ((j.content || []).find(c => c.type === 'text') || {}).text || '';
-  const m = t.match(/\[[\s\S]*\]/);
-  const arr = m ? JSON.parse(m[0]) : [];
-  return arr.filter(x => typeof x === 'string' && x.trim()).slice(0, 3).map(x => x.trim());
+  const out = parseSugg(j);
+  if (!out.length) throw new Error('Format inattendu : ' + JSON.stringify(j.content || j).slice(0, 150));
+  return out;
 }
+// Lit les 3 réponses peu importe la forme renvoyée
+function parseSugg(j) {
+  const ok = a => a.map(x => String(x || '').trim()).filter(Boolean).slice(0, 3);
+  for (const c of (j.content || [])) {
+    if (c.type === 'tool_use' && c.input) { const a = ok([c.input.r1, c.input.r2, c.input.r3]); if (a.length) return a; const v = ok(Object.values(c.input).flat()); if (v.length) return v; }
+  }
+  const t = (j.content || []).filter(c => c.type === 'text').map(c => c.text).join('\n').trim();
+  if (!t) return [];
+  const m = t.match(/\[[\s\S]*\]/);
+  if (m) { try { const a = ok(JSON.parse(m[0]).filter(x => typeof x === 'string')); if (a.length) return a; } catch (e) {} }
+  const o = t.match(/\{[\s\S]*\}/);
+  if (o) { try { const a = ok(Object.values(JSON.parse(o[0])).flat().filter(x => typeof x === 'string')); if (a.length) return a; } catch (e) {} }
+  return ok(t.split(/\n+/).map(l => l.replace(/^\s*(?:[-*•]|\d+[).:-]|r\d\s*[:-])\s*/i, '').replace(/^["«]|["»]$/g, '').trim()).filter(l => l.length > 8));
+}
+exports._parseSugg = parseSugg;
 
 async function lastMsgs(ref) {
   const s = await ref.collection('msgs').orderBy('t', 'desc').limit(12).get();
