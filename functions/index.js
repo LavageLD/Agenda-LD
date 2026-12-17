@@ -388,7 +388,7 @@ async function syncGoogle() {
     if (n > 400) await flush();
   }
   const lo = from.toISOString().slice(0, 10), hi = to.toISOString().slice(0, 10);
-  existing.docs.forEach(d => { const x = d.data(); if (!seen.has(d.id) && x.date >= lo && x.date <= hi) { batch.delete(d.ref); n++; } });
+  existing.docs.forEach(d => { const x = d.data(); if (!seen.has(d.id) && x.date >= lo && x.date <= hi && !(x.createdBy === 'textos' && Date.now() - (x.createdAt || 0) < 12 * 3600e3)) { batch.delete(d.ref); n++; } });
   await flush();
   await gStatus({ ok: true, err: null, count: out.length, created, hash });
 }
@@ -888,4 +888,84 @@ exports.smsRemind = onSchedule({ schedule: 'every 10 minutes', timeZone: TZ }, a
     jobs.push(d.ref.update({ remindLevel: lvl }));
   });
   await Promise.all(jobs);
+});
+
+
+// =====================================================================
+// PLANIFIER depuis Textos LD → Google Calendar + Agenda LD
+// gcalStart (bouton « Connecter ») → Google → gcalAuth (retour) → jetons gardés
+// smsBook crée l'événement dans Google Calendar ET dans Agenda LD avec le même
+// identifiant que l'import iCal, donc jamais de doublon.
+// =====================================================================
+const GCB = 'https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/gcalAuth';
+async function gAccess() {
+  const d = await db.doc('private/gcalTokens').get();
+  if (!d.exists) return null;
+  const t = d.data();
+  if (t.access && t.exp > Date.now()) return t.access;
+  const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, refresh_token: t.refresh, grant_type: 'refresh_token' }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) throw new Error('Google ' + r.status + ' ' + (j.error_description || j.error || ''));
+  await d.ref.set({ access: j.access_token, exp: Date.now() + 50 * 60000 }, { merge: true });
+  return j.access_token;
+}
+exports.gcalStart = onCall({ maxInstances: 2 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès');
+  const connected = (await db.doc('private/gcalTokens').get()).exists;
+  if (!process.env.GOOGLE_CLIENT_ID) return { connected, ready: false };
+  const st = require('crypto').randomBytes(16).toString('hex');
+  await db.doc('private/gcalState').set({ v: st, at: Date.now() });
+  const url = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({ client_id: process.env.GOOGLE_CLIENT_ID, redirect_uri: GCB,
+    response_type: 'code', scope: 'https://www.googleapis.com/auth/calendar.events', access_type: 'offline', prompt: 'consent', state: st });
+  return { connected, ready: true, url };
+});
+exports.gcalAuth = onRequest({ maxInstances: 2 }, async (req, res) => {
+  try {
+    const st = (await db.doc('private/gcalState').get()).data() || {};
+    if (!req.query.code || !st.v || req.query.state !== st.v || Date.now() - st.at > 15 * 60000) return res.status(400).send('Lien expiré, recommence depuis Textos LD.');
+    const r = await fetch('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ code: String(req.query.code), client_id: process.env.GOOGLE_CLIENT_ID, client_secret: process.env.GOOGLE_CLIENT_SECRET, redirect_uri: GCB, grant_type: 'authorization_code' }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.refresh_token) throw new Error((j.error_description || j.error || r.status) + '');
+    await db.doc('private/gcalTokens').set({ refresh: j.refresh_token, access: j.access_token, exp: Date.now() + 50 * 60000 });
+    await db.doc('private/gcalState').delete();
+    res.redirect(SMS_APP + '#gcal-ok');
+  } catch (e) { res.status(500).send('Erreur Google : ' + String(e.message).slice(0, 200)); }
+});
+
+exports.smsBook = onCall({ maxInstances: 3, timeoutSeconds: 30 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès');
+  const d = req.data || {}, clean = (v, n) => String(v || '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, n);
+  const title = clean(d.title, 120), date = clean(d.date, 10), start = clean(d.start, 5), end = clean(d.end, 5), notes = clean(d.notes, 800);
+  if (!title || !/^\d{4}-\d{2}-\d{2}$/.test(date) || (start && !/^\d{2}:\d{2}$/.test(start)) || (end && !/^\d{2}:\d{2}$/.test(end))) throw new HttpsError('invalid-argument', 'Titre, date ou heure invalide');
+  const cid = String(d.conv || '').replace(/\D/g, '');
+  const c = cid ? ((await db.collection('convs').doc(cid).get()).data() || {}) : {};
+  const phone = c.phone ? fmtTel(c.phone) : '', email = c.email || '', loc = c.addr || '';
+  const desc = [phone && 'Tél : ' + phone, email && 'Courriel : ' + email, notes].filter(Boolean).join('\n');
+  const a = await db.doc('meta/admins').get();
+  const bosses = (a.exists && a.data().uids) || [uid];
+  let id = null, gcal = false, gErr = '';
+  try {
+    const tok = await gAccess();
+    if (tok) {
+      const add = (hm, h) => { const [H, M] = hm.split(':').map(Number), m = H * 60 + M + h * 60; return String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0'); };
+      const ev = start ? { start: { dateTime: `${date}T${start}:00`, timeZone: TZ }, end: { dateTime: `${date}T${end || add(start, 1)}:00`, timeZone: TZ } }
+        : { start: { date }, end: { date: new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + 1)).toISOString().slice(0, 10) } };
+      const r = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', { method: 'POST',
+        headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'application/json' }, body: JSON.stringify({ summary: title, location: loc, description: desc, ...ev }) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error('Google ' + r.status + ' ' + ((j.error && j.error.message) || ''));
+      id = 'gcal_' + require('crypto').createHash('sha1').update(String(j.iCalUID)).digest('hex').slice(0, 24);
+      gcal = true;
+    }
+  } catch (e) { console.error('gcal', e.message); gErr = String(e.message).slice(0, 160); }
+  const now = Date.now();
+  const item = { type: 'event', source: gcal ? 'google' : 'app', title, date, start, end: start ? end : '', assignees: bosses, hasTech: false, loc, phone, email,
+    notes: desc, gnotes: desc, reminder: '60', done: false, doneOn: null, createdBy: 'textos', bookedBy: uid, createdAt: now, updatedAt: now };
+  const ref = id ? db.collection('items').doc(id) : db.collection('items').doc();
+  await ref.set(item);
+  return { ok: true, agenda: true, gcal, gErr };
 });

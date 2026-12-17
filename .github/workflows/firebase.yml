@@ -20,7 +20,9 @@ jobs:
           TWS: ${{ secrets.TWILIO_ACCOUNT_SID }}
           TWT: ${{ secrets.TWILIO_AUTH_TOKEN }}
           ANT: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: printf 'JOBBER_CLIENT_ID=%s\nJOBBER_CLIENT_SECRET=%s\nTWILIO_ACCOUNT_SID=%s\nTWILIO_AUTH_TOKEN=%s\nANTHROPIC_API_KEY=%s\n' "$JID" "$JSEC" "$TWS" "$TWT" "$ANT" > functions/.env
+          GCI: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GCS: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: printf 'JOBBER_CLIENT_ID=%s\nJOBBER_CLIENT_SECRET=%s\nTWILIO_ACCOUNT_SID=%s\nTWILIO_AUTH_TOKEN=%s\nANTHROPIC_API_KEY=%s\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\n' "$JID" "$JSEC" "$TWS" "$TWT" "$ANT" "$GCI" "$GCS" > functions/.env
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
