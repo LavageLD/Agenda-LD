@@ -19,23 +19,23 @@ function quiet(prefs) {
   return a === b ? false : a > b ? (m >= a || m < b) : (m >= a && m < b);
 }
 // Envoie une notif — ou la garde pour la fin de la pause (une seule par sujet)
-async function push(uid, title, body) {
+async function push(uid, title, body, link) {
   const u = (await db.collection('users').doc(uid).get()).data() || {};
   if (quiet(u.prefs)) {
     const key = uid + '_' + require('crypto').createHash('sha1').update(title).digest('hex').slice(0, 16);
-    await db.collection('pushQueue').doc(key).set({ uid, title, body, at: Date.now() });
+    await db.collection('pushQueue').doc(key).set({ uid, title, body, at: Date.now(), ...(link ? { link } : {}) });
     return;
   }
-  return pushNow(uid, title, body);
+  return pushNow(uid, title, body, link);
 }
-async function pushNow(uid, title, body) {
+async function pushNow(uid, title, body, link) {
   const snap = await db.collection('users').doc(uid).collection('tokens').get();
   if (snap.empty) return;
   const tokens = snap.docs.map(d => d.data().token);
   const res = await admin.messaging().sendEachForMulticast({
     tokens,
     notification: { title, body },
-    webpush: { fcmOptions: { link: APP }, notification: { icon: APP + 'icon-192.png' } }
+    webpush: { fcmOptions: { link: link || APP }, notification: { icon: APP + 'icon-192.png' } }
   });
   // on oublie les cells qui n'existent plus
   const dead = [];
@@ -81,7 +81,7 @@ exports.reminders = onSchedule({ schedule: 'every 5 minutes', timeZone: TZ }, as
   const q = await db.collection('pushQueue').get();
   if (!q.empty) {
     const us = new Map((await db.collection('users').get()).docs.map(d => [d.id, d.data()]));
-    await Promise.all(q.docs.map(async d => { const x = d.data(); if (quiet((us.get(x.uid) || {}).prefs)) return; await pushNow(x.uid, x.title, x.body); await d.ref.delete(); }));
+    await Promise.all(q.docs.map(async d => { const x = d.data(); if (quiet((us.get(x.uid) || {}).prefs)) return; await pushNow(x.uid, x.title, x.body, x.link); await d.ref.delete(); }));
   }
   const day = n => new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(5, 7) - 1, +ymd.slice(8, 10) + n)).toISOString().slice(0, 10);
   const col = db.collection('items');
@@ -641,4 +641,204 @@ exports.track = onRequest({ maxInstances: 5, memory: '256MiB', timeoutSeconds: 2
     }
   } catch (e) { console.error(e); }
   res.status(204).end();
+});
+
+// =====================================================================
+// TEXTOS — messagerie clients sur le Twilio 438-701-1416
+// Twilio → smsIn (webhook) → convs/{tel} + convs/{tel}/msgs/{sid}
+// L'app répond par smsSend; smsRemind relance à 4 h, 8 h et 24 h.
+// Accès : Danick + Louka (meta/admins) et ceux qui ont textos: true.
+// =====================================================================
+const { onCall, HttpsError } = require('firebase-functions/v2/https');
+const TW_SID = process.env.TWILIO_ACCOUNT_SID;
+const TW_FROM = '+14387011416';
+const SMS_URL = 'https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/smsIn';
+const STOPW = /^(stop|stopall|unsubscribe|cancel|end|quit|arret|arrêt)$/i;
+const SMS_APP = 'https://lavageld.github.io/Textos-LD/';
+
+// Notif sur l'app Textos (ses propres jetons : users/{uid}/smsTokens)
+async function smsPush(u, title, body, id) {
+  const snap = await db.collection('users').doc(u.id).collection('smsTokens').get();
+  if (snap.empty) return;
+  const res = await admin.messaging().sendEachForMulticast({
+    tokens: snap.docs.map(d => d.data().token),
+    notification: { title, body },
+    data: { conv: id || '' },
+    webpush: { fcmOptions: { link: SMS_APP + (id ? '#c-' + id : '') }, notification: { icon: SMS_APP + 'icon-192.png', tag: 'sms-' + (id || '') } }
+  });
+  await Promise.all(res.responses.map((r, i) => !r.success && ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token', 'messaging/invalid-argument'].includes(r.error && r.error.code) ? snap.docs[i].ref.delete() : null));
+}
+
+const e164 = p => { const d = String(p || '').replace(/\D/g, ''); return d.length === 10 ? '+1' + d : d.length === 11 && d[0] === '1' ? '+' + d : d ? '+' + d : ''; };
+const convId = p => e164(p).replace(/\D/g, '');
+const fmtTel = p => { const d = e164(p).replace(/^\+1/, ''); return d.length === 10 ? `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}` : p; };
+
+async function smsTeam() {
+  const [a, us] = await Promise.all([db.doc('meta/admins').get(), db.collection('users').get()]);
+  const owners = (a.exists && a.data().uids) || [];
+  return us.docs.filter(d => owners.includes(d.id) || d.data().textos === true).map(d => ({ id: d.id, ...d.data() }));
+}
+async function canSms(uid) { return (await smsTeam()).some(u => u.id === uid); }
+
+// Signature Twilio (HMAC-SHA1 de l'URL + paramètres triés)
+function twilioOk(req) {
+  const tok = process.env.TWILIO_AUTH_TOKEN, sig = req.get('x-twilio-signature') || '';
+  if (!tok || !sig) return false;
+  const b = req.body || {};
+  const data = SMS_URL + Object.keys(b).sort().map(k => k + b[k]).join('');
+  const exp = require('crypto').createHmac('sha1', tok).update(Buffer.from(data, 'utf-8')).digest('base64');
+  const A = Buffer.from(exp), B = Buffer.from(sig);
+  return A.length === B.length && require('crypto').timingSafeEqual(A, B);
+}
+
+async function twilioSend(to, body) {
+  const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${TW_SID}/Messages.json`, {
+    method: 'POST',
+    headers: { Authorization: 'Basic ' + Buffer.from(TW_SID + ':' + process.env.TWILIO_AUTH_TOKEN).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ From: TW_FROM, To: to, Body: body })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Twilio ' + r.status + ' ' + (j.message || ''));
+  return j;
+}
+
+// Fiche client Jobber à partir du numéro (nom, courriel, adresse)
+async function jobberByPhone(tel) {
+  const token = await jAccess();
+  if (!token) return null;
+  const ten = e164(tel).replace(/^\+1/, '');
+  const d = await gql(token, `query C($q:String!){clients(first:5,searchTerm:$q){nodes{id name jobberWebUri
+    emails{address primary} phones{number primary} billingAddress{street city}}}}`, { q: ten });
+  const list = ((d && d.clients && d.clients.nodes) || []);
+  const c = list.find(x => (x.phones || []).some(p => String(p.number).replace(/\D/g, '').endsWith(ten))) || null;
+  if (!c) return null;
+  const em = (c.emails || []).find(e => e.primary) || (c.emails || [])[0];
+  const a = c.billingAddress || {};
+  return { name: c.name || '', email: em ? em.address : '', addr: [a.street, a.city].filter(Boolean).join(', '), jobberUrl: c.jobberWebUri || '' };
+}
+
+// 3 réponses proposées par Claude (si la clé est là)
+async function suggest(conv, msgs) {
+  const key = process.env.ANTHROPIC_API_KEY;
+  if (!key) return [];
+  const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + m.x).join('\n');
+  const sys = `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
+Écris 3 réponses différentes au dernier message du client : 1) courte et directe, 2) chaleureuse et un peu plus complète, 3) qui propose un appel ou une visite.
+Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Max 300 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature. Pas d'emojis sauf si le client en met.
+Réponds UNIQUEMENT avec un tableau JSON de 3 chaînes.`;
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 600, system: sys,
+      messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}` }] })
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error('Claude ' + r.status + ' ' + JSON.stringify(j).slice(0, 200));
+  const t = ((j.content || []).find(c => c.type === 'text') || {}).text || '';
+  const m = t.match(/\[[\s\S]*\]/);
+  const arr = m ? JSON.parse(m[0]) : [];
+  return arr.filter(x => typeof x === 'string' && x.trim()).slice(0, 3).map(x => x.trim());
+}
+
+async function lastMsgs(ref) {
+  const s = await ref.collection('msgs').orderBy('t', 'desc').limit(12).get();
+  return s.docs.map(d => d.data()).reverse();
+}
+async function refreshSugg(ref) {
+  try {
+    const conv = (await ref.get()).data() || {};
+    const sugg = await suggest(conv, await lastMsgs(ref));
+    await ref.update({ sugg });
+  } catch (e) { console.error('sugg', e.message); }
+}
+
+// Texto entrant (webhook Twilio)
+exports.smsIn = onRequest({ maxInstances: 5, timeoutSeconds: 60 }, async (req, res) => {
+  const xml = () => res.set('Content-Type', 'text/xml').send('<Response></Response>');
+  if (req.method !== 'POST' || !twilioOk(req)) return res.status(403).send('no');
+  const b = req.body || {};
+  const from = e164(b.From), sid = String(b.MessageSid || '').replace(/[^A-Za-z0-9]/g, '');
+  if (!from || !sid) return xml();
+  const id = convId(from), ref = db.collection('convs').doc(id);
+  const body = String(b.Body || '').trim().slice(0, 1600);
+  const n = Math.min(+b.NumMedia || 0, 10), media = [];
+  for (let i = 0; i < n; i++) if (/^https:\/\//.test(b['MediaUrl' + i] || '')) media.push(b['MediaUrl' + i]);
+  const t = Date.now(), stop = STOPW.test(body);
+  try {
+    await ref.collection('msgs').doc(sid).set({ f: 'them', x: body, media, t, sid });
+    const snap = await ref.get(), c = snap.data() || {};
+    const upd = { phone: from, last: { f: 'them', x: body || (media.length ? '📷 Photo' : ''), t }, updatedAt: t };
+    if (!snap.exists) Object.assign(upd, { name: '', email: '', addr: '', jobberUrl: '', seen: {}, sugg: [] });
+    if (stop) Object.assign(upd, { waitingSince: null, remindLevel: 0, optOut: true });
+    else if (!c.waitingSince) Object.assign(upd, { waitingSince: t, remindLevel: 0, optOut: false });
+    await ref.set(upd, { merge: true });
+    // fiche Jobber (1re fois, puis aux 7 jours)
+    if (!c.jobberAt || t - c.jobberAt > 7 * 864e5) {
+      try { const j = await jobberByPhone(from); await ref.set({ ...(j || {}), jobberAt: t }, { merge: true }); }
+      catch (e) { console.error('jobber', e.message); await ref.set({ jobberAt: t }, { merge: true }); }
+    }
+    if (stop) return xml();
+    await refreshSugg(ref);
+    const name = ((await ref.get()).data() || {}).name || fmtTel(from);
+    const team = await smsTeam();
+    await Promise.all(team.filter(u => (u.prefs || {}).sms !== false && !quiet(u.prefs))
+      .map(u => smsPush(u, '💬 ' + name, (body || '📷 Photo').slice(0, 140), id)));
+  } catch (e) { console.error('smsIn', e); }
+  xml();
+});
+
+// Envoyer une réponse depuis l'app
+exports.smsSend = onCall({ maxInstances: 5, timeoutSeconds: 30 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès aux textos');
+  const text = String((req.data || {}).text || '').trim().slice(0, 1600);
+  const to = e164((req.data || {}).to || (req.data || {}).conv);
+  if (!text || !/^\+1\d{10}$/.test(to)) throw new HttpsError('invalid-argument', 'Message ou numéro manquant');
+  const id = convId(to), ref = db.collection('convs').doc(id);
+  const c = (await ref.get()).data() || {};
+  if (c.optOut) throw new HttpsError('failed-precondition', 'Ce client a répondu STOP');
+  const me = (await db.collection('users').doc(uid).get()).data() || {};
+  let sent;
+  try { sent = await twilioSend(to, text); } catch (e) { throw new HttpsError('unavailable', e.message); }
+  const t = Date.now();
+  await ref.collection('msgs').doc(sent.sid).set({ f: 'us', x: text, t, sid: sent.sid, by: uid, byName: me.name || '' });
+  const base = { phone: to, last: { f: 'us', x: text, t, byName: me.name || '' }, updatedAt: t, waitingSince: null, remindLevel: 0, sugg: [], [`seen.${uid}`]: t };
+  if ((await ref.get()).exists) await ref.update(base);
+  else {
+    await ref.set({ phone: to, name: '', email: '', addr: '', jobberUrl: '', seen: { [uid]: t }, sugg: [], last: base.last, updatedAt: t, waitingSince: null, remindLevel: 0 });
+    try { const j = await jobberByPhone(to); await ref.set({ ...(j || {}), jobberAt: t }, { merge: true }); } catch (e) { console.error('jobber', e.message); }
+  }
+  return { ok: true, id };
+});
+
+// Refaire les 3 suggestions à la demande
+exports.smsSugg = onCall({ maxInstances: 3, timeoutSeconds: 60 }, async req => {
+  const uid = req.auth && req.auth.uid;
+  if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès aux textos');
+  const id = String((req.data || {}).id || '').replace(/\D/g, '');
+  if (!id) throw new HttpsError('invalid-argument', 'Conversation manquante');
+  await refreshSugg(db.collection('convs').doc(id));
+  return { ok: true };
+});
+
+// Rappels : pas répondu depuis 4 h, 8 h, 24 h
+const LEVELS = [4, 8, 24];
+exports.smsRemind = onSchedule({ schedule: 'every 10 minutes', timeZone: TZ }, async () => {
+  const q = await db.collection('convs').where('waitingSince', '>', 0).get();
+  if (q.empty) return;
+  const team = (await smsTeam()).filter(u => (u.prefs || {}).sms !== false);
+  // pendant la pause de nuit de tout le monde, on attend : le rappel part au réveil
+  if (team.length && team.every(u => quiet(u.prefs))) return;
+  const awake = team.filter(u => !quiet(u.prefs));
+  const now = Date.now(), jobs = [];
+  q.docs.forEach(d => {
+    const c = d.data(), h = (now - c.waitingSince) / 3600e3;
+    let lvl = c.remindLevel || 0;
+    while (lvl < LEVELS.length && h >= LEVELS[lvl]) lvl++;
+    if (lvl === (c.remindLevel || 0)) return;
+    const name = c.name || fmtTel(c.phone);
+    awake.forEach(u => jobs.push(smsPush(u, `⏰ Pas répondu depuis ${LEVELS[lvl - 1]} h`, name + ' · ' + String((c.last || {}).x || '').slice(0, 100), d.id)));
+    jobs.push(d.ref.update({ remindLevel: lvl }));
+  });
+  await Promise.all(jobs);
 });

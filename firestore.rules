@@ -34,19 +34,37 @@ service cloud.firestore {
     match /meta/goals { allow read, write: if isOwner(); }
     match /meta/statsStatus { allow read: if isOwner(); }
     match /meta/statsPing { allow write: if isOwner(); }
+    // Textos clients : Danick + Louka, et ceux qui ont textos: true
+    function canSms() {
+      return isOwner() || (signedIn()
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('textos', false) == true);
+    }
+    match /convs/{c} {
+      allow read: if canSms();
+      // l'app peut seulement marquer « lu » ou « réglé »; le reste passe par le serveur
+      allow update: if canSms()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen', 'waitingSince', 'remindLevel']);
+      match /msgs/{m} { allow read: if canSms(); }
+    }
     // Idées : Danick + Louka seulement
     match /ideas/{id} { allow read, write: if isOwner(); }
 
     match /users/{uid} {
       allow read: if signedIn();
       allow create: if signedIn() && request.auth.uid == uid
+        && !('textos' in request.resource.data)
         && (request.resource.data.role == 'tech'
           || (request.resource.data.role == 'admin'
             && request.auth.uid in get(/databases/$(database)/documents/meta/admins).data.uids));
       allow update: if isAdmin()
-        || (request.auth.uid == uid && request.resource.data.role == resource.data.role);
+        || (request.auth.uid == uid && request.resource.data.role == resource.data.role
+          && request.resource.data.get('textos', false) == resource.data.get('textos', false));
       // les cells de chacun (pour les notifs)
       match /tokens/{t} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+      // les cells de chacun pour l'app Textos
+      match /smsTokens/{t} {
         allow read, write: if signedIn() && request.auth.uid == uid;
       }
     }
