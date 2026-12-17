@@ -722,8 +722,16 @@ async function jobberByPhone(tel) {
 
 // 3 réponses proposées par Claude (si la clé est là)
 async function suggest(conv, msgs) {
+  let last;
+  for (const model of ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-haiku-4-5']) {
+    try { return await suggest1(conv, msgs, model); }
+    catch (e) { last = e; if (!/ 404 | 400 : .*model/i.test(e.message + ' ')) throw e; }
+  }
+  throw last;
+}
+async function suggest1(conv, msgs, model) {
   const key = process.env.ANTHROPIC_API_KEY;
-  if (!key) return [];
+  if (!key) throw new Error('Clé Claude manquante sur le serveur');
   const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + (m.x || ((m.media || []).length ? '[photo/vidéo]' : ''))).join('\n');
   const sys = `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
 Écris 3 réponses différentes au dernier message du client : 1) courte et directe, 2) chaleureuse et un peu plus complète, 3) qui propose un appel ou une visite.
@@ -732,11 +740,11 @@ Réponds UNIQUEMENT avec un tableau JSON de 3 chaînes.`;
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, system: sys,
+    body: JSON.stringify({ model, max_tokens: 400, system: sys,
       messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}` }] })
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error('Claude ' + r.status + ' ' + JSON.stringify(j).slice(0, 200));
+  if (!r.ok) throw new Error('Claude ' + r.status + ' : ' + ((j.error && j.error.message) || JSON.stringify(j).slice(0, 160)));
   const t = ((j.content || []).find(c => c.type === 'text') || {}).text || '';
   const m = t.match(/\[[\s\S]*\]/);
   const arr = m ? JSON.parse(m[0]) : [];
@@ -751,8 +759,9 @@ async function refreshSugg(ref, known) {
   try {
     const [conv, msgs] = await Promise.all([known ? Promise.resolve(known) : ref.get().then(d => d.data() || {}), lastMsgs(ref)]);
     const sugg = await suggest(conv, msgs);
-    await ref.update({ sugg });
-  } catch (e) { console.error('sugg', e.message); }
+    if (!sugg.length) throw new Error('Réponse vide de Claude');
+    await ref.update({ sugg, suggErr: '' });
+  } catch (e) { console.error('sugg', e.message); await ref.update({ suggErr: String(e.message).slice(0, 200) }).catch(() => {}); }
 }
 
 // Texto entrant (webhook Twilio)
@@ -786,6 +795,28 @@ exports.smsIn = onRequest({ maxInstances: 5, minInstances: 1, memory: '256MiB', 
     await Promise.all(jobs);
   } catch (e) { console.error('smsIn', e); }
   xml();
+});
+
+// Photos et vidéos des clients : le serveur va les chercher chez Twilio avec la clé
+// ?c=conversation&m=message&i=numéro&t=jeton de connexion de l'app
+exports.smsMedia = onRequest({ maxInstances: 5, memory: '512MiB', timeoutSeconds: 60 }, async (req, res) => {
+  try {
+    const { c, m, i, t } = req.query;
+    const tok = await admin.auth().verifyIdToken(String(t || ''));
+    if (!(await canSms(tok.uid))) return res.status(403).send('Pas accès');
+    const d = await db.collection('convs').doc(String(c).replace(/\D/g, '')).collection('msgs').doc(String(m).replace(/[^A-Za-z0-9]/g, '')).get();
+    const x = ((d.data() || {}).media || [])[+i || 0];
+    const url = typeof x === 'string' ? x : x && x.url;
+    if (!url || !/^https:\/\/api\.twilio\.com\//.test(url)) return res.status(404).send('Introuvable');
+    const h = { Authorization: 'Basic ' + Buffer.from(TW_SID + ':' + process.env.TWILIO_AUTH_TOKEN).toString('base64') };
+    if (req.get('range')) h.Range = req.get('range');
+    const r = await fetch(url, { headers: h, redirect: 'follow' });
+    if (!r.ok && r.status !== 206) return res.status(502).send('Twilio ' + r.status);
+    for (const k of ['content-type', 'content-length', 'content-range', 'accept-ranges']) { const v = r.headers.get(k); if (v) res.set(k, v); }
+    if (!r.headers.get('accept-ranges')) res.set('accept-ranges', 'bytes');
+    res.set('Cache-Control', 'private, max-age=86400');
+    res.status(r.status).send(Buffer.from(await r.arrayBuffer()));
+  } catch (e) { console.error('media', e.message); res.status(401).send('Connexion requise'); }
 });
 
 // Envoyer une réponse depuis l'app
