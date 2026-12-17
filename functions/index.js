@@ -678,7 +678,10 @@ async function smsTeam() {
   const owners = (a.exists && a.data().uids) || [];
   return us.docs.filter(d => owners.includes(d.id) || d.data().textos === true).map(d => ({ id: d.id, ...d.data() }));
 }
-async function canSms(uid) { return (await smsTeam()).some(u => u.id === uid); }
+async function canSms(uid) {
+  const [a, u] = await Promise.all([db.doc('meta/admins').get(), db.collection('users').doc(uid).get()]);
+  return ((a.exists && a.data().uids) || []).includes(uid) || (u.exists && u.data().textos === true);
+}
 
 // Signature Twilio (HMAC-SHA1 de l'URL + paramètres triés)
 function twilioOk(req) {
@@ -721,7 +724,7 @@ async function jobberByPhone(tel) {
 async function suggest(conv, msgs) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) return [];
-  const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + m.x).join('\n');
+  const hist = msgs.slice(-12).map(m => (m.f === 'them' ? 'CLIENT: ' : 'LAVAGE LD: ') + (m.x || ((m.media || []).length ? '[photo/vidéo]' : ''))).join('\n');
   const sys = `Tu rédiges des réponses texto pour Lavage LD, entreprise d'entretien extérieur résidentiel et commercial à Vaudreuil-Soulanges et dans l'Ouest-de-l'Île (vitres, gouttières, revêtement / soft wash, lavage à pression, pavé uni, toiture, déneigement de toiture, protège-gouttières, lumières de Noël C9).
 Écris 3 réponses différentes au dernier message du client : 1) courte et directe, 2) chaleureuse et un peu plus complète, 3) qui propose un appel ou une visite.
 Règles : langue du client (français québécois naturel avec vouvoiement, ou anglais si le client écrit en anglais). Max 300 caractères chacune. N'invente jamais de prix, de date, d'heure ni de promesse : dis qu'on vérifie et qu'on revient vite, ou propose un appel. Pas de signature. Pas d'emojis sauf si le client en met.
@@ -729,7 +732,7 @@ Réponds UNIQUEMENT avec un tableau JSON de 3 chaînes.`;
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 600, system: sys,
+    body: JSON.stringify({ model: 'claude-haiku-5-5', max_tokens: 400, system: sys,
       messages: [{ role: 'user', content: `Client : ${conv.name || 'inconnu'}\n\nConversation :\n${hist}` }] })
   });
   const j = await r.json().catch(() => ({}));
@@ -744,16 +747,16 @@ async function lastMsgs(ref) {
   const s = await ref.collection('msgs').orderBy('t', 'desc').limit(12).get();
   return s.docs.map(d => d.data()).reverse();
 }
-async function refreshSugg(ref) {
+async function refreshSugg(ref, known) {
   try {
-    const conv = (await ref.get()).data() || {};
-    const sugg = await suggest(conv, await lastMsgs(ref));
+    const [conv, msgs] = await Promise.all([known ? Promise.resolve(known) : ref.get().then(d => d.data() || {}), lastMsgs(ref)]);
+    const sugg = await suggest(conv, msgs);
     await ref.update({ sugg });
   } catch (e) { console.error('sugg', e.message); }
 }
 
 // Texto entrant (webhook Twilio)
-exports.smsIn = onRequest({ maxInstances: 5, timeoutSeconds: 60 }, async (req, res) => {
+exports.smsIn = onRequest({ maxInstances: 5, minInstances: 1, memory: '256MiB', timeoutSeconds: 60 }, async (req, res) => {
   const xml = () => res.set('Content-Type', 'text/xml').send('<Response></Response>');
   if (req.method !== 'POST' || !twilioOk(req)) return res.status(403).send('no');
   const b = req.body || {};
@@ -762,48 +765,46 @@ exports.smsIn = onRequest({ maxInstances: 5, timeoutSeconds: 60 }, async (req, r
   const id = convId(from), ref = db.collection('convs').doc(id);
   const body = String(b.Body || '').trim().slice(0, 1600);
   const n = Math.min(+b.NumMedia || 0, 10), media = [];
-  for (let i = 0; i < n; i++) if (/^https:\/\//.test(b['MediaUrl' + i] || '')) media.push(b['MediaUrl' + i]);
+  for (let i = 0; i < n; i++) if (/^https:\/\//.test(b['MediaUrl' + i] || '')) media.push({ url: b['MediaUrl' + i], type: String(b['MediaContentType' + i] || '') });
+  const mLabel = media.some(m => /^video/.test(m.type)) ? '🎥 Vidéo' : media.length ? '📷 Photo' : '';
   const t = Date.now(), stop = STOPW.test(body);
   try {
     await ref.collection('msgs').doc(sid).set({ f: 'them', x: body, media, t, sid });
     const snap = await ref.get(), c = snap.data() || {};
-    const upd = { phone: from, last: { f: 'them', x: body || (media.length ? '📷 Photo' : ''), t }, updatedAt: t };
+    const upd = { phone: from, last: { f: 'them', x: body || mLabel, t }, updatedAt: t };
     if (!snap.exists) Object.assign(upd, { name: '', email: '', addr: '', jobberUrl: '', seen: {}, sugg: [] });
     if (stop) Object.assign(upd, { waitingSince: null, remindLevel: 0, optOut: true });
     else if (!c.waitingSince) Object.assign(upd, { waitingSince: t, remindLevel: 0, optOut: false });
     await ref.set(upd, { merge: true });
-    // fiche Jobber (1re fois, puis aux 7 jours)
-    if (!c.jobberAt || t - c.jobberAt > 7 * 864e5) {
-      try { const j = await jobberByPhone(from); await ref.set({ ...(j || {}), jobberAt: t }, { merge: true }); }
-      catch (e) { console.error('jobber', e.message); await ref.set({ jobberAt: t }, { merge: true }); }
-    }
-    if (stop) return xml();
-    await refreshSugg(ref);
-    const name = ((await ref.get()).data() || {}).name || fmtTel(from);
-    const team = await smsTeam();
-    await Promise.all(team.filter(u => (u.prefs || {}).sms !== false && !quiet(u.prefs))
-      .map(u => smsPush(u, '💬 ' + name, (body || '📷 Photo').slice(0, 140), id)));
+    const jobs = [];
+    if (!stop) jobs.push(smsTeam().then(team => Promise.all(team.filter(u => (u.prefs || {}).sms !== false && !quiet(u.prefs))
+      .map(u => smsPush(u, '💬 ' + (c.name || fmtTel(from)), (body || mLabel).slice(0, 140), id)))));
+    // fiche Jobber (1re fois, puis aux 7 jours) — en même temps que les suggestions
+    if (!c.jobberAt || t - c.jobberAt > 7 * 864e5) jobs.push(jobberByPhone(from).then(j => ref.set({ ...(j || {}), jobberAt: t }, { merge: true }))
+      .catch(e => { console.error('jobber', e.message); return ref.set({ jobberAt: t }, { merge: true }); }));
+    if (!stop) jobs.push(refreshSugg(ref, { ...c, ...upd }));
+    await Promise.all(jobs);
   } catch (e) { console.error('smsIn', e); }
   xml();
 });
 
 // Envoyer une réponse depuis l'app
-exports.smsSend = onCall({ maxInstances: 5, timeoutSeconds: 30 }, async req => {
+exports.smsSend = onCall({ maxInstances: 5, minInstances: 1, memory: '256MiB', timeoutSeconds: 30 }, async req => {
   const uid = req.auth && req.auth.uid;
   if (!uid || !(await canSms(uid))) throw new HttpsError('permission-denied', 'Pas accès aux textos');
   const text = String((req.data || {}).text || '').trim().slice(0, 1600);
   const to = e164((req.data || {}).to || (req.data || {}).conv);
   if (!text || !/^\+1\d{10}$/.test(to)) throw new HttpsError('invalid-argument', 'Message ou numéro manquant');
   const id = convId(to), ref = db.collection('convs').doc(id);
-  const c = (await ref.get()).data() || {};
+  const [cs, ms] = await Promise.all([ref.get(), db.collection('users').doc(uid).get()]);
+  const c = cs.data() || {}, me = ms.data() || {};
   if (c.optOut) throw new HttpsError('failed-precondition', 'Ce client a répondu STOP');
-  const me = (await db.collection('users').doc(uid).get()).data() || {};
   let sent;
   try { sent = await twilioSend(to, text); } catch (e) { throw new HttpsError('unavailable', e.message); }
   const t = Date.now();
   await ref.collection('msgs').doc(sent.sid).set({ f: 'us', x: text, t, sid: sent.sid, by: uid, byName: me.name || '' });
   const base = { phone: to, last: { f: 'us', x: text, t, byName: me.name || '' }, updatedAt: t, waitingSince: null, remindLevel: 0, sugg: [], [`seen.${uid}`]: t };
-  if ((await ref.get()).exists) await ref.update(base);
+  if (cs.exists) await ref.update(base);
   else {
     await ref.set({ phone: to, name: '', email: '', addr: '', jobberUrl: '', seen: { [uid]: t }, sugg: [], last: base.last, updatedAt: t, waitingSince: null, remindLevel: 0 });
     try { const j = await jobberByPhone(to); await ref.set({ ...(j || {}), jobberAt: t }, { merge: true }); } catch (e) { console.error('jobber', e.message); }
