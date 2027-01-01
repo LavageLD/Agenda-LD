@@ -317,11 +317,24 @@ async function syncJobber() {
 }
 
 // Connexion à Jobber (OAuth)
+const jPage = (res, code, title, detail) => {
+  const h = v => String(v || '').slice(0, 400).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  res.status(code).send(`<!doctype html><html lang=fr><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Jobber</title><body style="font:17px/1.5 system-ui;margin:0;padding:32px 22px;color:#122"><h1 style="font-size:24px">${h(title)}</h1><p style="background:#fbf0cf;border-radius:12px;padding:12px 14px;overflow-wrap:anywhere">${h(detail)}</p><a href="${APP}" style="display:block;text-align:center;background:#2e9e5b;color:#fff;font-weight:700;text-decoration:none;border-radius:14px;padding:16px">Retour à l’app</a></body></html>`);
+};
 exports.jobberAuth = onRequest({ timeoutSeconds: 300 }, async (req, res) => {
   try {
     const st = (await db.doc('meta/jobberState').get()).data() || {};
+    if (req.query.error) {
+      const d = [req.query.error, req.query.error_description].filter(Boolean).join(' : ');
+      await jStatus({ err: 'Jobber refuse la connexion : ' + d.slice(0, 300) });
+      return jPage(res, 400, 'Jobber a refusé la connexion', d);
+    }
     if (!req.query.code) {
       if (!st.v || req.query.state !== st.v) return res.status(403).send('Lien expiré — recommence depuis l’app.');
+      // jamais de boucle : si Jobber nous renvoie ici sans code, on montre ce qu'il a envoyé
+      const extra = Object.keys(req.query).filter(k => k !== 'state');
+      if (extra.length || (st.go || 0) >= 3) return jPage(res, 400, 'Jobber a pas donné l’accès', extra.length ? extra.map(k => k + ' = ' + req.query[k]).join(' · ') : 'Jobber nous renvoie ici sans réponse. Recommence depuis l’app.');
+      await db.doc('meta/jobberState').set({ go: (st.go || 0) + 1 }, { merge: true });
       return res.redirect('https://api.getjobber.com/api/oauth/authorize?' + new URLSearchParams({ client_id: process.env.JOBBER_CLIENT_ID, redirect_uri: JCB, state: st.v }));
     }
     if (req.query.state !== st.v) return res.status(403).send('Lien expiré — recommence depuis l’app.');
@@ -332,7 +345,7 @@ exports.jobberAuth = onRequest({ timeoutSeconds: 300 }, async (req, res) => {
     res.redirect(APP + '#jobber-ok');
   } catch (e) {
     await jStatus({ err: String(e.message).slice(0, 400) });
-    res.status(500).send('Erreur Jobber : ' + String(e.message).slice(0, 300));
+    jPage(res, 500, 'Erreur Jobber', e.message);
   }
 });
 
