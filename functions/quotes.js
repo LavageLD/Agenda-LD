@@ -178,7 +178,9 @@ module.exports = ({ db, admin, gql, jAccess }) => {
       const cfg = (await db.doc('meta/quoteCfg').get()).data() || R.DEFAULT_CFG;
       const meta = await gql(tok, '{taxRates(first:20){nodes{id tax}}}');
       const tax = meta.taxRates.nodes.find(t => Math.abs(t.tax - 14.975) < 0.001); if (!tax) throw new Error('Taxes TPS/TVQ introuvables dans Jobber');
-      const calc = roof ? R.price(cfg, roof.sqft, x.roof.choices, tax.tax) : null;
+      const calc = roof ? R.price(cfg, roof.sqft, x.roof.choices, tax.tax, x.roof.noMin === true && L.some(l => !l.roof)) : null;
+      // le prix vu à l'écran doit être celui envoyé
+      if (roof && Math.abs((+x.roof.override > 0 ? R.cents(+x.roof.override) : calc.subtotal) - +rl[0].price) > 0.011) bad('failed-precondition', 'Le prix du toit a changé : ferme et rouvre l’app, puis réessaie');
       // le prix du toit est toujours refait ici
       const lines = L.map(l => {
         const o = { name: str(l.name, 200).trim(), description: str(l.description, 6000), taxable: true, saveToProductsAndServices: false };

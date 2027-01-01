@@ -11,7 +11,7 @@ const DEFAULT_CFG = {
 };
 const cents = n => Math.round((n + Number.EPSILON) * 100) / 100;
 // les % s'additionnent entre eux, puis s'appliquent sur pi² × taux; le minimum s'applique à la fin
-function price(cfg, sqft, choices, taxPct) {
+function price(cfg, sqft, choices, taxPct, noMin) {
   const base = cents((+sqft || 0) * (+cfg.rate || 0));
   const lines = []; let pct = 0;
   for (const g of cfg.groups || []) {
@@ -19,7 +19,7 @@ function price(cfg, sqft, choices, taxPct) {
     if (!o) continue;
     pct += +o.pct || 0; lines.push({ group: g.name, label: o.label, pct: +o.pct || 0, amount: cents(base * (+o.pct || 0) / 100) });
   }
-  const raw = cents(base * (1 + pct / 100)), min = +cfg.min || 0;
+  const raw = cents(base * (1 + pct / 100)), min = noMin ? 0 : +cfg.min || 0; // minimum : seulement si la toiture est le seul service
   const subtotal = Math.max(raw, min), tax = cents(subtotal * (taxPct == null ? 14.975 : taxPct) / 100);
   return { base, pct, lines, raw, minApplied: raw < min, subtotal, tax, total: cents(subtotal + tax) };
 }
