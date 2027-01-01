@@ -148,7 +148,7 @@ exports.morning = onSchedule({ schedule: '0 7 * * *', timeZone: TZ }, async () =
 // JOBBER — les visites céduleées arrivent dans l'agenda
 // =====================================================================
 const { onRequest } = require('firebase-functions/v2/https');
-const JCB = 'https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/jobberAuth';
+const JA = require('./jauth'), JCB = JA.JCB;
 const JV = '2026-12-17';
 const jStatus = o => db.doc('meta/jobber').set({ ...o, at: Date.now() }, { merge: true });
 
@@ -335,14 +335,16 @@ exports.jobberAuth = onRequest({ timeoutSeconds: 300 }, async (req, res) => {
       const extra = Object.keys(req.query).filter(k => k !== 'state');
       if (extra.length || (st.go || 0) >= 3) return jPage(res, 400, 'Jobber a pas donné l’accès', extra.length ? extra.map(k => k + ' = ' + req.query[k]).join(' · ') : 'Jobber nous renvoie ici sans réponse. Recommence depuis l’app.');
       await db.doc('meta/jobberState').set({ go: (st.go || 0) + 1 }, { merge: true });
-      return res.redirect('https://api.getjobber.com/api/oauth/authorize?' + new URLSearchParams({ client_id: process.env.JOBBER_CLIENT_ID, redirect_uri: JCB, state: st.v }));
+      const cv = JA.verifier();
+      await db.doc('private/jobberAuth').set({ v: st.v, cv });
+      return res.redirect(JA.authUrl(process.env.JOBBER_CLIENT_ID, st.v, cv));
     }
     if (req.query.state !== st.v) return res.status(403).send('Lien expiré — recommence depuis l’app.');
-    await jToken({ grant_type: 'authorization_code', code: String(req.query.code), redirect_uri: JCB });
+    const pk = (await db.doc('private/jobberAuth').get()).data() || {};
+    await jToken({ grant_type: 'authorization_code', code: String(req.query.code), redirect_uri: JCB, ...(pk.v === st.v && pk.cv ? { code_verifier: pk.cv } : {}) });
     await db.doc('meta/jobberState').delete();
     await jStatus({ connected: true, err: null });
-    try { await syncJobber(); } catch (e) { await jStatus({ err: String(e.message).slice(0, 400) }); }
-    res.redirect(APP + '#jobber-ok');
+    res.redirect(APP + '#jobber-ok'); // l'agenda se resynchronise tout seul dans les 5 minutes
   } catch (e) {
     await jStatus({ err: String(e.message).slice(0, 400) });
     jPage(res, 500, 'Erreur Jobber', e.message);
@@ -1219,4 +1221,4 @@ exports.mailMedia = onRequest({ maxInstances: 5, memory: '512MiB', timeoutSecond
 // SOUMISSIONS — créateur de soumissions (roofwash) → Jobber
 // =====================================================================
 const Q = require('./quotes')({ db, admin, gql, jAccess });
-for (const k of ['quoteAddr', 'quoteFind', 'quoteTpl', 'quoteRoof', 'quoteClients', 'quotePush']) exports[k] = Q[k];
+for (const k of ['quoteTest', 'quoteAddr', 'quoteFind', 'quoteTpl', 'quoteRoof', 'quoteClients', 'quotePush']) exports[k] = Q[k];

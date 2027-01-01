@@ -243,6 +243,7 @@ nav .nb{position:relative}nav .nb i{position:absolute;top:4px;right:calc(50% - 2
 .qt{display:grid;gap:6px;font-size:15px;font-variant-numeric:tabular-nums}.qt div{display:flex;justify-content:space-between;gap:10px}.qt div>span:first-child{min-width:0;overflow-wrap:anywhere}.qt div>span:last-child{white-space:nowrap;flex:none}.qt .tot{font-size:26px;font-weight:800;border-top:1px solid var(--line);padding-top:8px;margin-top:2px;align-items:baseline}.qt .tot span:first-child{font-size:16px}
 .qgo{width:100%;min-height:58px;border-radius:16px;background:var(--c-jobber);color:#fff;font-weight:800;font-size:18px;margin-top:12px}.qgo:disabled{opacity:.55}
 .qok{width:100%;min-height:54px;border-radius:14px;margin-top:12px;border:2px solid #2e9e5b;background:color-mix(in srgb,#2e9e5b 14%,var(--card));font-weight:800;font-size:16.5px}.qok:disabled{opacity:.5}
+.tr{display:flex;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.tr>b{font-size:18px}.tr small{display:block;color:var(--mute);font-size:13.5px;overflow-wrap:anywhere}
 .mns label{display:grid;grid-template-columns:minmax(0,1fr) 120px;align-items:center;gap:10px;padding:5px 0;font-weight:600;font-size:15px}.mns .pr{position:relative}.mns .pr input{width:100%;text-align:right;padding-right:26px}.mns .pr::after{content:"$";position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--mute)}
 .qo.sv{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
 .ln{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}.ln+.ln{border-top:1px solid var(--line)}.ln .nm{flex:1 0 100%}.ln .qy{width:56px;text-align:center}.ln .pr{position:relative;flex:1 1 90px;min-width:90px}.ln .pr input{width:100%;padding-right:26px;text-align:right;font-weight:700}.ln .pr::after{content:"$";position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--mute)}
@@ -443,7 +444,8 @@ async function jobberCard(){const st=$('#jbSt'),tx=$('#jbTx'),b=$('#jbB');if(!st
   tx.textContent=j.err?'Erreur : '+j.err:`${j.count??0} visite${j.count>1?'s':''} synchronisée${j.count>1?'s':''}${ago?` · vérifié il y a ${ago} min`:''}.`;
  }catch(e){st.textContent='Pas connecté'}}
 if(location.hash==='#stats'){view='stats';history.replaceState(null,'',location.pathname)}
-if(location.hash==='#jobber-ok'){history.replaceState(null,'',location.pathname);setTimeout(()=>toast('Jobber connecté ✓ — tes jobs arrivent'),800)}
+let qAuto=false;
+if(location.hash==='#jobber-ok'){view='quote';qAuto=true;history.replaceState(null,'',location.pathname);setTimeout(()=>toast('Jobber connecté ✓'),800)}
 
 /* ---- Google Calendar ---- */
 async function googleCard(){const st=$('#gSt'),tx=$('#gTx'),inp=$('#gUrl'),b=$('#gB');if(!st)return;
@@ -671,7 +673,12 @@ const qErr=e=>String(e&&e.message||e).replace(/^internal$/i,'Erreur du serveur')
 async function qMount(){if(!Q)Q=qNew();
  if(!QC){QC=QCFG0;if(FB){try{const d=await FB.fs.getDoc(FB.fs.doc(FB.db,'meta','quoteCfg'));if(d.exists())QC=d.data()}catch(e){console.error(e)}}else{try{QC=JSON.parse(lsGet('ald-qcfg'))||QCFG0}catch(e){}}}
  if(FB)FB.fs.getDocs(FB.fs.query(FB.fs.collection(FB.db,'quotes'),FB.fs.orderBy('at','desc'),FB.fs.limit(8))).then(s=>{QH=s.docs.map(d=>d.data()).filter(x=>x.state==='done');const h=$('#qHist');if(h)h.innerHTML=qHist()}).catch(console.error);
- if(view==='quote')qDraw();if(!QT)qTpl()}
+ if(view==='quote')qDraw();if(qAuto&&FB&&FB.call){qAuto=false;qTest()}if(!QT)qTpl()}
+// test complet, en lecture seule
+async function qTest(){const draw=(l,f)=>qSheet(`<h2>Test de l’app</h2><div class=tst>${l}</div>${f}`);draw('<div class=spin>Test de Jobber et de Google…</div>','');
+ const bt='<button class=btn id=tsR style="width:100%;margin-top:14px">Retester</button>',on=()=>{$('#tsR').onclick=qTest};
+ try{const r=await qCall('quoteTest',{});if(sheet.hidden)return;draw(`<div class=${r.ok?'okb':'wrn'} style="margin:0 0 8px">${r.ok?'✓ Tout fonctionne':'Il reste un problème. Envoie un screenshot à Claude.'}</div>`+r.list.map(x=>`<div class=tr><b style="color:${x.ok?'#2e9e5b':'var(--late)'}">${x.ok?'✓':'✕'}</b><span><strong>${esc(x.name)}</strong><small>${esc(x.info)}</small></span></div>`).join(''),(r.list.some(x=>!x.ok&&/reconnect/i.test(x.info))?'<button class=btn data-jgo style="width:100%;margin-top:14px">Reconnecter Jobber</button>':'')+bt);on()}
+ catch(e){if(sheet.hidden)return;draw(qErrBox(e),bt);on()}}
 // services, contrats et messages : directement tes templates Jobber
 async function qTpl(fresh){QTe='';try{QT=await qCall('quoteTpl',{fresh:!!fresh});if(fresh)toast('Templates à jour ✓')}catch(e){console.error(e);QTe=qErr(e)}if(view==='quote'&&Q&&Q.client&&!Q.res)qDraw()}
 const qHist=()=>QH.length?`<div class=k><div class=qh>Dernières soumissions</div><div class=ql>${QH.map(x=>`<button data-qopen="${esc(x.url)}">${esc(x.name||'')} · ${m2(x.total)}<small>#${esc(x.number)} · ${esc(x.title||'')}${x.street?' · '+esc(x.street):''}</small></button>`).join('')}</div></div>`:'';
@@ -689,7 +696,7 @@ function qDraw(){const v=$('#qv'),y=v?v.scrollTop:0,two=Q.client&&!Q.res&&Q.sel.
 /* 1. le client */
 const qStart=()=>`<div class=k><div class=qh><label for=qCq>Nom du client</label><button id=qCfgB>Mes prix</button></div>
  <input class="in big" id=qCq autocomplete=off autocorrect=off spellcheck=false placeholder="Ex. Tremblay" style="width:100%"><div class=ql id=qCl></div>
- <button class=more id=qCn>+ Nouveau client</button></div><div id=qHist style="margin-top:12px">${qHist()}</div>`;
+ <button class=more id=qCn>+ Nouveau client</button><button class=more id=qTs>Tester les connexions</button></div><div id=qHist style="margin-top:12px">${qHist()}</div>`;
 function qStartOn(){const cq=$('#qCq');let t,n=0;
  cq.oninput=()=>{clearTimeout(t);const v=cq.value.trim(),k=++n;if(v.length<2){$('#qCl').innerHTML='';return}
   $('#qCl').innerHTML='<p class=hint>Recherche dans Jobber…</p>';
@@ -845,12 +852,13 @@ function qCfgOpen(){const c=JSON.parse(JSON.stringify(QC));
 document.addEventListener('click',e=>{const o=e.target.closest('[data-qopen]');if(o){if(/^https:\/\/[a-z0-9.-]*getjobber\.com\//i.test(o.dataset.qopen))location.href=o.dataset.qopen;else toast('Aperçu : dans la vraie app, ça ouvre Jobber');return}
  const q=x=>e.target.closest(x);
  if(q('[data-jgo]')){if(FB)jobberGo(q('[data-jgo]'));return}
- if(q('#qCfgB'))qCfgOpen();else if(q('#qNx')||q('#qCx')){Q=qNew();qMount()}
+ if(q('#qTs'))qTest();else if(q('#qCfgB'))qCfgOpen();else if(q('#qNx')||q('#qCx')){Q=qNew();qMount()}
  else if(q('#qAx')||q('#qAx2')){Object.assign(Q,qR0(),{prop:null,addr:null,place:null,tk:(Q.tk||0)+1});qDraw();$('#qv').scrollTop=0}
  else if(q('[data-pi]')){Q.prop=Q.client.props.filter(p=>p.street)[q('[data-pi]').dataset.pi];Q.addr=Q.place=null;qDraw();if(qRoofSel())qLocate()}
  else if(q('[data-sv]'))qTog(q('[data-sv]').dataset.sv);else if(q('#qMo'))qMore();else if(q('[data-qt]')){QT=null;qDraw();qTpl(true)}});
 // aperçu sans connexion : clients et maison inventés
 function qDemo(n,d){const W=ms=>new Promise(r=>setTimeout(r,ms)),DM=(x,nom)=>`Bonjour${nom?' [NOM CLIENT]':''},\n\nMerci pour votre demande ! Voici votre soumission pour ${x}.\n\n${QEND}`,DC='Soumission valide 30 jours. Aucun travail effectué sans approbation du client.';
+ if(n==='quoteTest')return W(500).then(()=>({ok:true,list:[{name:'Exemple',ok:true,info:'Aperçu : rien n’est vraiment testé ici'}]}));
  if(n==='quoteAddr')return W(150).then(()=>({list:[{id:'d1',text:d.q.trim()+' (adresse d’exemple), Vaudreuil-Dorion, QC'}]}));
  if(n==='quoteFind')return W(150).then(()=>d.placeId?{addr:{street:'125 rue Exemple',city:'Vaudreuil-Dorion',province:'Québec',postal:'J7V 0A0'}}:d.city?{exact:{id:'d1'},list:[]}:{exact:null,why:'city',list:[{id:'d1',text:d.street+', Vaudreuil-Dorion, QC'},{id:'d2',text:d.street+', Saint-Lazare, QC'}]});
  if(n==='quoteClients')return W(150).then(()=>({list:[{id:'c1',name:'Marie Exemple',first:'Marie',phone:'514-555-0142',props:[{id:'p1',street:'125 rue Exemple',city:'Vaudreuil-Dorion'}]},{id:'c2',name:'Jean Sans-Ville',first:'Jean',phone:'514-555-0177',props:[{id:'p2',street:'48 rue Modèle',city:''}]},{id:'c3',name:'Gestion Exemple inc.',phone:'514-555-0199',props:[{id:'p3',street:'10 av Fictive',city:'Hudson'},{id:'p4',street:'22 ch Inventé',city:'Rigaud'}]}]}));

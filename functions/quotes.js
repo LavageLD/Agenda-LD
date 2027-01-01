@@ -248,12 +248,30 @@ module.exports = ({ db, admin, gql, jAccess }) => {
     return { ...m, mid };
   }
 
+  // Test complet, lancé par un patron dans l'app. Lecture seule : rien n'est créé dans Jobber.
+  async function selfTest() {
+    const out = [], t = async (name, f) => { try { out.push({ name, ok: true, info: await f() }); } catch (e) { out.push({ name, ok: false, info: String(e.message).slice(0, 250) }); } };
+    let tok = null;
+    await t('Connexion Jobber', async () => { tok = await jAccess(); if (!tok) throw new Error('Pas connecté. Touche « Reconnecter Jobber ».'); await gql(tok, '{clients(first:1){nodes{id}}}'); return 'Connecté'; });
+    if (tok) {
+      await t('Recherche de clients', async () => { await findClients(tok, 'jean'); return 'Ça marche'; });
+      await t('Templates et contrats', async () => { const x = await templates(true); return `${x.services.length} services, ${x.services.filter(s => s.contract).length} contrats`; });
+      await t('Taxes', async () => { const d = await gql(tok, '{taxRates(first:20){nodes{tax}}}'); if (!d.taxRates.nodes.some(x => Math.abs(x.tax - 14.975) < 0.001)) throw new Error('TPS/TVQ introuvables : mets « Tax Rates » à ON'); return '14,975 %'; });
+      await t('Vendeur', async () => { const d = await gql(tok, '{users(first:30){nodes{isAccountOwner}}}'); return d.users.nodes.some(u => u.isAccountOwner) ? 'Trouvé' : 'Aucun compte principal trouvé'; });
+    }
+    let hit = null; // lieu public
+    await t('Adresses Google', async () => { const x = await resolve({ street: '431 avenue Saint-Charles', city: 'Vaudreuil-Dorion' }); hit = x.exact || x.list[0]; if (!hit) throw new Error('Aucun résultat'); return x.exact ? 'Trouvée automatiquement' : 'Trouvée, choix à confirmer'; });
+    if (hit) await t('Mesure de toit Google', async () => { const m = await measure({ placeId: hit.id }); if (!m.found) throw new Error('Pas de mesure pour l’adresse de test'); if (!m.img) throw new Error(`Mesure ${m.sqft} pi², mais la photo marche pas`); return `${m.sqft} et ${m.sqft2} pi², avec photo`; });
+    return { list: out, ok: out.every(x => x.ok) };
+  }
+
   const call = (opt, fn) => onCall({ maxInstances: 3, timeoutSeconds: 60, ...opt }, async req => {
     const uid = await owner(req);
     try { return await fn(req.data || {}, uid); } catch (e) { if (e instanceof HttpsError) throw e; console.error(e); bad('internal', String(e.message).slice(0, 250)); }
   });
   return {
-    _measure: measure, _push: pushQuote, _resolve: resolve, _tpl: templates, _roof: roofCall,
+    quoteTest: call({ memory: '1GiB', timeoutSeconds: 120 }, selfTest),
+    _test: selfTest, _measure: measure, _push: pushQuote, _resolve: resolve, _tpl: templates, _roof: roofCall,
     quoteAddr: call({ memory: '256MiB' }, async d => { const q = String(d.q || '').trim().slice(0, 120); return { list: q.length < 3 ? [] : await suggest(q, String(d.session || '').slice(0, 36)) }; }),
     quoteRoof: call({ memory: '1GiB' }, roofCall),
     quoteTpl: call({ memory: '256MiB' }, d => templates(!!d.fresh)),
