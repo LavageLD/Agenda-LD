@@ -305,6 +305,8 @@ nav .nb{position:relative}nav .nb i{position:absolute;top:4px;right:calc(50% - 2
 // iPhone : après une rotation, remettre la page en place pour que les touchers tombent au bon endroit
 const fixView=()=>{window.scrollTo(0,0);document.body.style.display='none';void document.body.offsetHeight;document.body.style.display=''};
 addEventListener('orientationchange',()=>setTimeout(fixView,350));addEventListener('resize',()=>{clearTimeout(window.__rz);window.__rz=setTimeout(()=>window.scrollTo(0,0),200)});
+// clavier fermé : ramener l'entête à sa place
+addEventListener('focusout',()=>setTimeout(()=>{if(!/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement||{}).tagName||''))window.scrollTo(0,0)},120));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -429,10 +431,11 @@ const db={
 
 /* ---- Jobber ---- */
 const JCB='https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/jobberAuth';
+async function jobberGo(b){b.disabled=true;b.textContent='Un instant…';const v=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
+  try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','jobberState'),{v,at:Date.now()});location.href=JCB+'?state='+v}catch(e){console.error(e);toast('Erreur — réessaie');b.disabled=false;b.textContent='Connecter Jobber'}}
 async function jobberCard(){const st=$('#jbSt'),tx=$('#jbTx'),b=$('#jbB');if(!st)return;
  if(!FB){st.textContent='Pas dispo ici';b.hidden=true;return}
- b.onclick=async()=>{b.disabled=true;b.textContent='Un instant…';const v=Array.from(crypto.getRandomValues(new Uint8Array(16)),x=>x.toString(16).padStart(2,'0')).join('');
-  try{await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','jobberState'),{v,at:Date.now()});location.href=JCB+'?state='+v}catch(e){console.error(e);toast('Erreur — réessaie');b.disabled=false;b.textContent='Connecter Jobber'}};
+ b.onclick=()=>jobberGo(b);
  try{const d=await FB.fs.getDoc(FB.fs.doc(FB.db,'meta','jobber'));const j=d.exists()?d.data():null;
   if(!j||!j.connected){st.textContent='Pas connecté';return}
   const ago=j.at?Math.max(1,Math.round((Date.now()-j.at)/60000)):null;
@@ -663,6 +666,7 @@ const qSess=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now());
 const qR0=()=>({roof:null,sqft:0,off:new Set(),ch:{},auto:{},edited:false,manual:false,ok:false,pick:false,warn:'',cand:null,busy:false,override:0});
 const qNew=()=>({qid:Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join(''),sess:qSess(),client:null,prop:null,addr:null,place:null,sel:[],msg:null,con:null,dep:null,...qR0()});
 const qCall=(n,d)=>FB?(FB.call?FB.call(n,d):Promise.reject(new Error('Ferme et rouvre l’app'))):qDemo(n,d);
+const qErrBox=e=>{const m=qErr(e);return `<div class=wrn>${esc(m)}</div>`+(/reconnect|token 40/i.test(m)?'<button class=btn data-jgo style="width:100%;margin-top:8px">Reconnecter Jobber</button>':'')};
 const qErr=e=>String(e&&e.message||e).replace(/^internal$/i,'Erreur du serveur').slice(0,220);
 async function qMount(){if(!Q)Q=qNew();
  if(!QC){QC=QCFG0;if(FB){try{const d=await FB.fs.getDoc(FB.fs.doc(FB.db,'meta','quoteCfg'));if(d.exists())QC=d.data()}catch(e){console.error(e)}}else{try{QC=JSON.parse(lsGet('ald-qcfg'))||QCFG0}catch(e){}}}
@@ -692,7 +696,7 @@ function qStartOn(){const cq=$('#qCq');let t,n=0;
   t=setTimeout(async()=>{try{const r=await qCall('quoteClients',{q:v});if(k!==n||!$('#qCl'))return;
    $('#qCl').innerHTML=r.list.map((x,i)=>{const p=x.props[0];return `<button data-ci=${i}>${esc(x.name)}<small>${esc([p&&[p.street,p.city].filter(Boolean).join(', '),x.phone].filter(Boolean).join(' · ')||'Aucune adresse')}${x.props.length>1?` · ${x.props.length} adresses`:''}</small></button>`}).join('')||'<p class=hint>Aucun client trouvé dans Jobber.</p>';
    $('#qCl').onclick=e=>{const b=e.target.closest('[data-ci]');if(!b)return;const x=r.list[b.dataset.ci];Q.client=x;const ok=x.props.filter(p=>p.street);if(ok.length===1)Q.prop=ok[0];qDraw();$('#qv').scrollTop=0}}
-   catch(e){if(k===n&&$('#qCl'))$('#qCl').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},250)};
+   catch(e){if(k===n&&$('#qCl'))$('#qCl').innerHTML=qErrBox(e)}},250)};
  $('#qCn').onclick=()=>{const v=cq.value.trim().split(/\s+/);Q.client={first:/\d|@/.test(v[0])?'':v.shift()||'',last:/\d|@/.test(v[0]||'')?'':v.join(' '),props:[]};qDraw()};
  if(innerWidth>700)setTimeout(()=>{const i=$('#qCq');if(i)i.focus()},50)}
 function qCard(){const c=Q.client,nm=c.name||[c.first,c.last].filter(Boolean).join(' '),ps=(c.props||[]).filter(p=>p.street);
@@ -717,7 +721,7 @@ function qAdrOn(){const inp=$('#qA');if(!inp)return;let t,seq=0;inp.oninput=()=>
   catch(e){if($('#qS'))$('#qS').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},300)}}
 
 /* 2. les services */
-function qSvc(){if(!QT)return `<div class=k>${QTe?`<div class=wrn style="margin:0">${esc(QTe)}</div><button class=more data-qt=1>Réessayer</button>`:'<div class=spin>Chargement de tes templates Jobber…</div>'}</div>`;
+function qSvc(){if(!QT)return `<div class=k>${QTe?`${qErrBox(QTe)}<button class=more data-qt=1>Réessayer</button>`:'<div class=spin>Chargement de tes templates Jobber…</div>'}</div>`;
  const ex=Q.sel.filter(s=>!QT.services.some(t=>t.id===s.id));
  return `<div class=k><div class=qh><span>Services</span><button data-qt=1 aria-label="Recharger les templates de Jobber">↻ Jobber</button></div><div class="qo sv">${QT.services.map(t=>`<button data-sv="${esc(t.id)}" aria-pressed="${Q.sel.some(s=>s.id===t.id)}">${esc(t.name)}</button>`).join('')}${ex.map(t=>`<button data-sv="${esc(t.id)}" aria-pressed=true>${esc(t.name)}</button>`).join('')}<button id=qMo>+ Autre</button></div></div>`}
 const qAdd=t=>Q.sel.push({id:t.id,name:t.name,roof:!!t.roof,noTpl:!!t.noTpl,message:t.message||'',contract:t.contract||'',deposit:t.deposit||null,lines:t.lines.map(l=>({...l,price:l.price||''}))});
@@ -818,7 +822,7 @@ async function qSend(){const c=Q.client,er=$('#qEr'),rs=qRoofSel(),no=(t,s)=>{er
  try{const r=await qCall('quotePush',{qid:Q.qid,title,client:{id:c.id||null,name:c.name||'',first:c.first||'',last:c.last||'',phone:c.phone||'',email:c.email||''},propertyId:Q.prop?Q.prop.id:null,addr:Q.addr,lines:ds(qAll()),message:qMsg(),contract:qCon(),deposit:dep,
    roof:rs?{mid:Q.roof?Q.roof.mid:null,sqft:Q.sqft,off:[...Q.off],manual:Q.manual,ok:Q.ok,choices:Q.ch,override:Q.override||0,noMin:qSolo()!=='toit'}:null});
   me.res={...r,title,name:r.matched||c.name||[c.first,c.last].filter(Boolean).join(' ')};if(Q===me&&view==='quote')qDraw();toast('Soumission créée dans Jobber ✓')}
- catch(e){console.error(e);if($('#qGo')){$('#qGo').disabled=false;$('#qGo').textContent='Réessayer';$('#qEr').textContent=qErr(e)}}}
+ catch(e){console.error(e);if($('#qGo')){$('#qGo').disabled=false;$('#qGo').textContent='Réessayer';$('#qEr').innerHTML=/reconnect/i.test(qErr(e))?qErrBox(e):esc(qErr(e))}}}
 const qDone=()=>{const r=Q.res;return `<div class=k><div class=okb style="margin:0 0 12px">✓ Soumission ${r.number?'#'+esc(r.number)+' ':''}prête dans Jobber</div><h2 style="margin:0">${esc(r.name)}</h2><p class=hint style="font-size:15px">${esc(r.title)}<br>${esc(qStreet())}${qRoofSel()?` · ${nf(Q.sqft)} pi²`:''}</p><div class=big style="border:0;margin:10px 0;font-size:40px;font-weight:800">${m2(r.total||Q.total)}</div>
  ${r.matched?`<div class=wrn>Ce téléphone ou courriel existait déjà : ajoutée au client ${esc(r.matched)}.</div>`:''}${r.mismatch?'<div class=wrn>Le total de Jobber diffère du calcul. Vérifie avant d’envoyer.</div>':''}
  <button class=qgo data-qopen="${esc(r.url||'')}">Ouvrir et envoyer au client</button><button class=btn id=qNx style="width:100%;margin-top:10px">Nouvelle soumission</button></div>`};
@@ -840,6 +844,7 @@ function qCfgOpen(){const c=JSON.parse(JSON.stringify(QC));
    try{if(FB)await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','quoteCfg'),c);else lsSet('ald-qcfg',JSON.stringify(c));QC=c;close();toast('Prix enregistrés ✓');if($('#qT'))qDraw()}catch(x){console.error(x);t.disabled=false;toast('Pas sauvegardé — vérifie ta connexion')}}}}
 document.addEventListener('click',e=>{const o=e.target.closest('[data-qopen]');if(o){if(/^https:\/\/[a-z0-9.-]*getjobber\.com\//i.test(o.dataset.qopen))location.href=o.dataset.qopen;else toast('Aperçu : dans la vraie app, ça ouvre Jobber');return}
  const q=x=>e.target.closest(x);
+ if(q('[data-jgo]')){if(FB)jobberGo(q('[data-jgo]'));return}
  if(q('#qCfgB'))qCfgOpen();else if(q('#qNx')||q('#qCx')){Q=qNew();qMount()}
  else if(q('#qAx')||q('#qAx2')){Object.assign(Q,qR0(),{prop:null,addr:null,place:null,tk:(Q.tk||0)+1});qDraw();$('#qv').scrollTop=0}
  else if(q('[data-pi]')){Q.prop=Q.client.props.filter(p=>p.street)[q('[data-pi]').dataset.pi];Q.addr=Q.place=null;qDraw();if(qRoofSel())qLocate()}

@@ -163,12 +163,32 @@ async function jToken(form) {
   await db.doc('private/jobberTokens').set(t);
   return t;
 }
-async function jAccess() {
-  const d = await db.doc('private/jobberTokens').get();
-  if (!d.exists) return null;
-  const t = d.data();
-  if (t.exp > Date.now()) return t.access;
-  return (await jToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access;
+// Jobber change le jeton à chaque renouvellement : un seul renouvellement à la fois, sinon la connexion meurt
+let jBusy = null;
+const jAccess = () => jBusy || (jBusy = jRenew().finally(() => { jBusy = null; }));
+async function jRenew() {
+  const ref = db.doc('private/jobberTokens');
+  for (let k = 0; k < 40; k++) {
+    const t = await db.runTransaction(async x => {
+      const d = (await x.get(ref)).data();
+      if (!d || d.exp > Date.now()) return d || null;
+      if (d.lock > Date.now()) return { wait: true };
+      x.set(ref, { lock: Date.now() + 20000 }, { merge: true });
+      return { ...d, go: true };
+    });
+    if (!t) return null;
+    if (t.wait) { await sleep(500); continue; }
+    if (!t.go) return t.access;
+    try { return (await jToken({ grant_type: 'refresh_token', refresh_token: t.refresh })).access; }
+    catch (e) {
+      const now = (await ref.get()).data() || {};
+      if (now.refresh !== t.refresh) continue; // reconnecté entre-temps
+      await ref.set({ lock: 0 }, { merge: true });
+      if (/token 40[01]/.test(e.message)) throw new Error('La connexion à Jobber est expirée. Touche « Reconnecter Jobber ».');
+      throw e;
+    }
+  }
+  throw new Error('Jobber répond pas, réessaie dans une minute');
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function gql(token, query, variables) {
