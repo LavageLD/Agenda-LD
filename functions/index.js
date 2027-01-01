@@ -1186,4 +1186,4 @@ exports.mailMedia = onRequest({ maxInstances: 5, memory: '512MiB', timeoutSecond
 // SOUMISSIONS — créateur de soumissions (roofwash) → Jobber
 // =====================================================================
 const Q = require('./quotes')({ db, admin, gql, jAccess });
-for (const k of ['quoteAddr', 'quoteRoof', 'quoteClients', 'quotePush']) exports[k] = Q[k];
+for (const k of ['quoteAddr', 'quoteFind', 'quoteTpl', 'quoteRoof', 'quoteClients', 'quotePush']) exports[k] = Q[k];

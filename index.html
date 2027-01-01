@@ -240,8 +240,12 @@ nav .nb{position:relative}nav .nb i{position:absolute;top:4px;right:calc(50% - 2
 .okb,.wrn{border-radius:12px;padding:9px 12px;font-size:14px;font-weight:600;margin-top:10px}.okb{background:color-mix(in srgb,#2e9e5b 16%,var(--card))}.wrn{background:color-mix(in srgb,#f5b400 20%,var(--card))}
 .qo{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:8px}.qo button{min-height:56px;border-radius:12px;border:1.5px solid var(--line);font-weight:700;font-size:14.5px;line-height:1.15;padding:6px}.qo small{display:block;font-weight:600;font-size:12.5px;color:var(--mute);margin-top:2px}
 .qo button[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--card))}
-.qt{display:grid;gap:6px;font-size:15px;font-variant-numeric:tabular-nums}.qt div{display:flex;justify-content:space-between;gap:10px}.qt div>span:last-child{white-space:nowrap}.qt .tot{font-size:26px;font-weight:800;border-top:1px solid var(--line);padding-top:8px;margin-top:2px;align-items:baseline}.qt .tot span:first-child{font-size:16px}
+.qt{display:grid;gap:6px;font-size:15px;font-variant-numeric:tabular-nums}.qt div{display:flex;justify-content:space-between;gap:10px}.qt div>span:first-child{min-width:0;overflow-wrap:anywhere}.qt div>span:last-child{white-space:nowrap;flex:none}.qt .tot{font-size:26px;font-weight:800;border-top:1px solid var(--line);padding-top:8px;margin-top:2px;align-items:baseline}.qt .tot span:first-child{font-size:16px}
 .qgo{width:100%;min-height:58px;border-radius:16px;background:var(--c-jobber);color:#fff;font-weight:800;font-size:18px;margin-top:12px}.qgo:disabled{opacity:.55}
+.qok{width:100%;min-height:54px;border-radius:14px;margin-top:12px;border:2px solid #2e9e5b;background:color-mix(in srgb,#2e9e5b 14%,var(--card));font-weight:800;font-size:16.5px}.qok:disabled{opacity:.5}
+.qo.sv{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}
+.ln{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 0}.ln+.ln{border-top:1px solid var(--line)}.ln .nm{flex:1 0 100%}.ln .qy{width:56px;text-align:center}.ln .pr{position:relative;flex:1 1 90px;min-width:90px}.ln .pr input{width:100%;padding-right:26px;text-align:right;font-weight:700}.ln .pr::after{content:"$";position:absolute;right:11px;top:50%;transform:translateY(-50%);color:var(--mute)}
+.ln .op{min-height:44px;padding:0 12px;border-radius:12px;border:1.5px solid var(--line);font-weight:700;font-size:14px;color:var(--mute)}.ln .op[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,var(--card));color:var(--ink)}.ln .x{width:40px;height:44px;color:var(--late);font-weight:800;font-size:18px}
 .spin{display:flex;gap:12px;align-items:center;font-weight:600;padding:22px 4px}.spin::before{content:"";width:24px;height:24px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent);animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(1turn)}}
 .cf{display:grid;grid-template-columns:minmax(0,1fr) 92px 40px;gap:8px;align-items:center;margin-top:8px}.cf .x{height:44px;color:var(--late);font-weight:800;font-size:18px}.cf .pc{position:relative}.cf .pc input{padding-right:28px;text-align:right}.cf .pc::after{content:"%";position:absolute;right:11px;top:13px;color:var(--mute);font-weight:700}
 /* idées */
@@ -397,7 +401,7 @@ function render(){
  if(view==='ideas'&&isOwner()){ideasListen();lsSet('ald-iseen',String(Date.now()));ideaBadge();$('#ttl').textContent='Idées';$('#sub').textContent='Toi et '+((OWNERS||[]).filter(u=>u!==S.me).map(u=>U(u).name)[0]||'ton partenaire');navOn();$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#app').innerHTML=ideasView();
   const f=$('#ideaF');f.onsubmit=e=>{e.preventDefault();const t=$('#ideaT').value.trim();if(!t){$('#ideaT').focus();return}ideaAdd(t,icatNew);$('#ideaT').value='';toast('Idée ajoutée ✓')};
   $('#ideaT').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();f.requestSubmit()}};return}
- if(view==='quote'&&isOwner()){navOn();$('#ttl').textContent='Soumission';$('#sub').textContent='Lavage de toiture';$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#meBtn').textContent=U(S.me).name[0];badge();if(!$('#qv'))qMount();return}
+ if(view==='quote'&&isOwner()){navOn();$('#ttl').textContent='Soumission';$('#sub').textContent='Directement dans Jobber';$('#prev').style.visibility=$('#next').style.visibility='hidden';$('#meBtn').textContent=U(S.me).name[0];badge();if(!$('#qv'))qMount();return}
  if(!AV.includes(view))view=lsGet('ald-av')||'day';
  $('#prev').style.visibility=$('#next').style.visibility='';
  $('#ttl').textContent=title();
@@ -632,81 +636,179 @@ function editGoal(){const gk=sp==='year'?String(scur.getFullYear()):ymd(scur).sl
 
 // rappel répété : 2 h par défaut sur les tâches
 const rep=x=>x.type!=='task'?0:x.repeat==null?2:+x.repeat;
-/* ---- soumissions roofwash ---- */
+/* ---- soumissions ---- */
 const QCFG0={rate:.35,min:999,groups:[
  {id:'pente',name:'Pente',auto:'pitch',options:[{id:'plat',label:'Plat',pct:0,max:15},{id:'moyen',label:'Moyen',pct:10,max:33},{id:'apic',label:'À pic',pct:20}]},
  {id:'etages',name:'Étages',auto:'floors',options:[{id:'e1',label:'1 étage',pct:0},{id:'e2',label:'2 étages',pct:20}]},
  {id:'etat',name:'État du toit',options:[{id:'leger',label:'Traces noires',pct:0},{id:'mousse',label:'Mousse légère',pct:10},{id:'epais',label:'Mousse ou lichen épais',pct:25}]}]};
-let QC=null,Q=null,QH=[];
+const QCON0='Soumission valide 30 jours. Le prix est calculé au pied carré selon la superficie évaluée et peut varier si celle-ci diffère. Aucun travail effectué sans approbation du client.';
+const QEND='Cette soumission est valide 30 jours. Approuvez en ligne, écrivez-nous ou appelez-nous au 514-710-0626 pour confirmer.\n\nAu plaisir de travailler avec vous !';
+let QC=null,Q=null,QH=[],QT=null,QTe='';
 const c2=n=>Math.round((n+Number.EPSILON)*100)/100,m2=n=>new Intl.NumberFormat('fr-CA',{style:'currency',currency:'CAD'}).format(n),nf=n=>new Intl.NumberFormat('fr-CA').format(n);
-const pcf=p=>(p>0?'+':'')+nf(p)+' %';
+const pcf=p=>(p>0?'+':'')+nf(p)+' %',qN=v=>parseFloat(String(v).replace(/[\s$]/g,'').replace(',','.'))||0;
 // même calcul que le serveur (qui refait toujours le sien avant d'envoyer)
 function qPrice(cfg,sqft,ch,tx=14.975){const base=c2((+sqft||0)*(+cfg.rate||0)),lines=[];let pct=0;
  for(const g of cfg.groups||[]){const o=(g.options||[]).find(x=>x.id===(ch||{})[g.id])||(g.options||[])[0];if(!o)continue;pct+=+o.pct||0;lines.push({group:g.name,label:o.label,pct:+o.pct||0,amount:c2(base*(+o.pct||0)/100)})}
  const raw=c2(base*(1+pct/100)),min=+cfg.min||0,subtotal=Math.max(raw,min),tax=c2(subtotal*tx/100);return{base,pct,lines,raw,minApplied:raw<min,subtotal,tax,total:c2(subtotal+tax)}}
 window.__qPrice=qPrice;
-const qNew=()=>({qid:Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join(''),sess:crypto.randomUUID?crypto.randomUUID():String(Date.now()),off:new Set(),ch:{},auto:{},client:{},sqft:0});
+const qSess=()=>crypto.randomUUID?crypto.randomUUID():String(Date.now());
+const qR0=()=>({roof:null,sqft:0,off:new Set(),ch:{},auto:{},edited:false,manual:false,ok:false,pick:false,warn:'',cand:null,busy:false,override:0});
+const qNew=()=>({qid:Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join(''),sess:qSess(),client:null,prop:null,addr:null,place:null,sel:[],msg:null,con:null,dep:null,...qR0()});
 const qCall=(n,d)=>FB?(FB.call?FB.call(n,d):Promise.reject(new Error('Ferme et rouvre l’app'))):qDemo(n,d);
 const qErr=e=>String(e&&e.message||e).replace(/^internal$/i,'Erreur du serveur').slice(0,220);
 async function qMount(){if(!Q)Q=qNew();
  if(!QC){QC=QCFG0;if(FB){try{const d=await FB.fs.getDoc(FB.fs.doc(FB.db,'meta','quoteCfg'));if(d.exists())QC=d.data()}catch(e){console.error(e)}}else{try{QC=JSON.parse(lsGet('ald-qcfg'))||QCFG0}catch(e){}}}
  if(FB)FB.fs.getDocs(FB.fs.query(FB.fs.collection(FB.db,'quotes'),FB.fs.orderBy('at','desc'),FB.fs.limit(8))).then(s=>{QH=s.docs.map(d=>d.data()).filter(x=>x.state==='done');const h=$('#qHist');if(h)h.innerHTML=qHist()}).catch(console.error);
- if(view==='quote')qDraw()}
-const qHist=()=>QH.length?`<div class=k><div class=qh>Dernières soumissions</div><div class=ql>${QH.map(x=>`<button data-qopen="${esc(x.url)}">${esc(x.name||'')} · ${m2(x.total)}<small>#${esc(x.number)} · ${esc((x.addr||{}).street||'')}, ${esc((x.addr||{}).city||'')} · ${nf(x.sqft)} pi²</small></button>`).join('')}</div></div>`:'';
-function qDraw(){const has=Q.roof||Q.manual;
- $('#app').innerHTML=`<div id=qv><div class="qg${has&&!Q.res?' two':''}"><div>
- ${Q.res?qDone():`<div class=k><div class=qh><label for=qA>Adresse du client</label><button id=qCfgB>Mes prix</button></div>
-  <input class="in" id=qA autocomplete=off placeholder="Ex. 125 rue Valois, Vaudreuil" value="${esc(Q.text||'')}"><div class=ql id=qS></div></div><div id=qR></div>`}
- </div><div id=qB></div></div>${has?'':`<div id=qHist style="margin-top:12px">${qHist()}</div>`}</div>`;
+ if(view==='quote')qDraw();if(!QT)qTpl()}
+// services, contrats et messages : directement tes templates Jobber
+async function qTpl(fresh){QTe='';try{QT=await qCall('quoteTpl',{fresh:!!fresh});if(fresh)toast('Templates à jour ✓')}catch(e){console.error(e);QTe=qErr(e)}if(view==='quote'&&Q&&Q.client&&!Q.res)qDraw()}
+const qHist=()=>QH.length?`<div class=k><div class=qh>Dernières soumissions</div><div class=ql>${QH.map(x=>`<button data-qopen="${esc(x.url)}">${esc(x.name||'')} · ${m2(x.total)}<small>#${esc(x.number)} · ${esc(x.title||'')}${x.street?' · '+esc(x.street):''}</small></button>`).join('')}</div></div>`:'';
+const qRoofSel=()=>Q.sel.find(s=>s.roof);
+const qStreet=()=>Q.prop?[Q.prop.street,Q.prop.city].filter(Boolean).join(', '):Q.addr?[Q.addr.street,Q.addr.city].filter(Boolean).join(', '):'';
+const qHasAdr=()=>!!(Q.prop||Q.addr&&Q.addr.street&&Q.addr.city);
+
+function qDraw(){const v=$('#qv'),y=v?v.scrollTop:0,two=Q.client&&!Q.res&&Q.sel.length;
+ $('#app').innerHTML=`<div id=qv>${Q.res?qDone():!Q.client?qStart():`<div class="qg${two?' two':''}"><div>${qCard()}${qHasAdr()?qSvc():''}<div id=qR></div></div><div id=qB></div></div>`}</div>`;
  if(Q.res)return;
- const inp=$('#qA');let t,seq=0;inp.oninput=()=>{clearTimeout(t);Q.text=inp.value;const v=inp.value.trim(),n=++seq;if(v.length<4){$('#qS').innerHTML='';return}
-  t=setTimeout(async()=>{try{const r=await qCall('quoteAddr',{q:v,session:Q.sess});if(n!==seq||!$('#qS'))return;
-   $('#qS').innerHTML=r.list.map((x,i)=>`<button data-qs=${i}>${esc(x.text)}</button>`).join('')||'<p class=hint>Aucune adresse trouvée.</p>';
-   $('#qS').onclick=e=>{const b=e.target.closest('[data-qs]');if(!b)return;const x=r.list[b.dataset.qs];seq++;Q.text=inp.value=x.text;$('#qS').innerHTML='';inp.blur();qMeasure({placeId:x.id,session:Q.sess})}}
-   catch(e){if($('#qS'))$('#qS').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},300)};
- if(has){qRoof();qRight()}else if(!Q.busy)setTimeout(()=>innerWidth>700&&inp.focus(),50)}
-async function qMeasure(d){const keep={qid:Q.qid,client:Q.client,text:Q.text,addr:d.placeId?null:Q.addr,sess:qNew().sess},me=Q={...qNew(),...keep,busy:true};qDraw();$('#qR').innerHTML='<div class=k><div class=spin>Mesure du toit en cours…</div></div>';
- try{const r=await qCall('quoteRoof',d);if(Q!==me)return;if(r.addr)Q.addr=r.addr;
-  if(!r.found){Q.manual=true;Q.warn='Google a pas de mesure pour cette maison. Entre la superficie à la main.'}
+ if(!Q.client){qStartOn();return}
+ if(!Q.client.id&&!qHasAdr())qNewOn();else if(!qHasAdr())qAdrOn();
+ if(qRoofSel())qRoof();if(Q.sel.length)qRight();$('#qv').scrollTop=y}
+
+/* 1. le client */
+const qStart=()=>`<div class=k><div class=qh><label for=qCq>Nom du client</label><button id=qCfgB>Mes prix</button></div>
+ <input class="in big" id=qCq autocomplete=off autocorrect=off spellcheck=false placeholder="Ex. Tremblay" style="width:100%"><div class=ql id=qCl></div>
+ <button class=more id=qCn>+ Nouveau client</button></div><div id=qHist style="margin-top:12px">${qHist()}</div>`;
+function qStartOn(){const cq=$('#qCq');let t,n=0;
+ cq.oninput=()=>{clearTimeout(t);const v=cq.value.trim(),k=++n;if(v.length<2){$('#qCl').innerHTML='';return}
+  $('#qCl').innerHTML='<p class=hint>Recherche dans Jobber…</p>';
+  t=setTimeout(async()=>{try{const r=await qCall('quoteClients',{q:v});if(k!==n||!$('#qCl'))return;
+   $('#qCl').innerHTML=r.list.map((x,i)=>{const p=x.props[0];return `<button data-ci=${i}>${esc(x.name)}<small>${esc([p&&[p.street,p.city].filter(Boolean).join(', '),x.phone].filter(Boolean).join(' · ')||'Aucune adresse')}${x.props.length>1?` · ${x.props.length} adresses`:''}</small></button>`}).join('')||'<p class=hint>Aucun client trouvé dans Jobber.</p>';
+   $('#qCl').onclick=e=>{const b=e.target.closest('[data-ci]');if(!b)return;const x=r.list[b.dataset.ci];Q.client=x;const ok=x.props.filter(p=>p.street);if(ok.length===1)Q.prop=ok[0];qDraw();$('#qv').scrollTop=0}}
+   catch(e){if(k===n&&$('#qCl'))$('#qCl').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},250)};
+ $('#qCn').onclick=()=>{const v=cq.value.trim().split(/\s+/);Q.client={first:/\d|@/.test(v[0])?'':v.shift()||'',last:/\d|@/.test(v[0]||'')?'':v.join(' '),props:[]};qDraw()};
+ if(innerWidth>700)setTimeout(()=>{const i=$('#qCq');if(i)i.focus()},50)}
+function qCard(){const c=Q.client,nm=c.name||[c.first,c.last].filter(Boolean).join(' '),ps=(c.props||[]).filter(p=>p.street);
+ if(!c.id&&!qHasAdr())return `<div class=k><div class=qh><span>Nouveau client</span><button id=qCx>Annuler</button></div>
+  <div class=row><input class=in data-cf=first placeholder="Prénom" aria-label="Prénom" autocomplete=off value="${esc(c.first||'')}"><input class=in data-cf=last placeholder="Nom" aria-label="Nom" autocomplete=off value="${esc(c.last||'')}"></div>
+  <div class=row style="margin-top:8px"><input class=in data-cf=phone type=tel placeholder="Téléphone" aria-label="Téléphone" autocomplete=off value="${esc(c.phone||'')}"><input class=in data-cf=email type=email placeholder="Courriel" aria-label="Courriel" autocomplete=off value="${esc(c.email||'')}"></div>
+  ${qAdrIn()}</div>`;
+ return `<div class=k><div class=qh><span>${esc(nm)}</span><button id=qCx>Changer</button></div>
+  ${qHasAdr()?`<p class=hint style="font-size:15px;margin:0">${esc(qStreet())}${c.phone?' · '+esc(c.phone):''}</p>${c.id?`<button class=more id=qAx>Autre adresse</button>`:''}`:
+  `${ps.length?`<p class=fl style="margin-top:0">Quelle adresse ?</p><div class=ql>${ps.map((p,i)=>`<button data-pi=${i}>${esc(p.street)}<small>${esc(p.city||'Ville pas inscrite dans Jobber')}</small></button>`).join('')}</div>`:'<div class=wrn style="margin-top:0">Ce client a pas d’adresse dans Jobber. Ajoute-la ici.</div>'}${qAdrIn(ps.length?'Ou nouvelle adresse':'')}`}</div>`}
+const qAdrIn=l=>`<label class=fl for=qA>${l||'Adresse'}</label><input class=in id=qA autocomplete=off placeholder="Ex. 125 rue Valois, Vaudreuil" style="width:100%"><div class=ql id=qS></div>`;
+const qNewOn=()=>{document.querySelectorAll('[data-cf]').forEach(i=>i.oninput=()=>{Q.client[i.dataset.cf]=i.value});qAdrOn()};
+function qAdrOn(){const inp=$('#qA');if(!inp)return;let t,seq=0;inp.oninput=()=>{clearTimeout(t);const v=inp.value.trim(),n=++seq;if(v.length<4){$('#qS').innerHTML='';return}
+ t=setTimeout(async()=>{try{const r=await qCall('quoteAddr',{q:v,session:Q.sess});if(n!==seq||!$('#qS'))return;
+  $('#qS').innerHTML=r.list.map((x,i)=>`<button data-qs=${i}>${esc(x.text)}</button>`).join('')||'<p class=hint>Aucune adresse trouvée.</p>';
+  $('#qS').onclick=async e=>{const b=e.target.closest('[data-qs]');if(!b)return;
+   if(!Q.client.id&&!(Q.client.first||Q.client.last||'').trim()){toast('Ajoute le nom du client');$('[data-cf=first]').focus();return}
+   if(!Q.client.id&&!(Q.client.phone||Q.client.email||'').trim()){toast('Ajoute un téléphone ou un courriel');$('[data-cf=phone]').focus();return}
+   const me=Q;b.disabled=true;try{const d=await qCall('quoteFind',{placeId:r.list[b.dataset.qs].id,session:Q.sess});if(Q!==me)return;
+    if(!/^\d/.test(d.addr.street||'')||!d.addr.city){b.disabled=false;toast('Choisis une adresse avec le numéro de porte');return}
+    Object.assign(Q,qR0(),{addr:d.addr,place:r.list[b.dataset.qs].id,prop:null,sess:qSess()});qDraw();if(qRoofSel())qLocate()}catch(x){b.disabled=false;toast(qErr(x))}}}
+  catch(e){if($('#qS'))$('#qS').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},300)}}
+
+/* 2. les services */
+function qSvc(){if(!QT)return `<div class=k>${QTe?`<div class=wrn style="margin:0">${esc(QTe)}</div><button class=more data-qt=1>Réessayer</button>`:'<div class=spin>Chargement de tes templates Jobber…</div>'}</div>`;
+ const ex=Q.sel.filter(s=>!QT.services.some(t=>t.id===s.id));
+ return `<div class=k><div class=qh><span>Services</span><button data-qt=1 aria-label="Recharger les templates de Jobber">↻ Jobber</button></div><div class="qo sv">${QT.services.map(t=>`<button data-sv="${esc(t.id)}" aria-pressed="${Q.sel.some(s=>s.id===t.id)}">${esc(t.name)}</button>`).join('')}${ex.map(t=>`<button data-sv="${esc(t.id)}" aria-pressed=true>${esc(t.name)}</button>`).join('')}<button id=qMo>+ Autre</button></div></div>`}
+const qAdd=t=>Q.sel.push({id:t.id,name:t.name,roof:!!t.roof,noTpl:!!t.noTpl,message:t.message||'',contract:t.contract||'',deposit:t.deposit||null,lines:t.lines.map(l=>({...l,price:l.price||''}))});
+function qChg(){if(Q.msg!=null||Q.con!=null)toast('Message et contrat remis à jour');Q.msg=Q.con=null}
+function qTog(id){const i=Q.sel.findIndex(s=>s.id===id);qChg();
+ if(i>=0){const s=Q.sel.splice(i,1)[0];if(s.roof)Object.assign(Q,qR0());qDraw();return}
+ const t=QT.services.find(x=>x.id===id);if(!t)return;qAdd(t);if(t.roof)Q.sel.unshift(Q.sel.pop());qDraw();if(t.roof){qLocate();$('#qR').scrollIntoView({block:'start'})}}
+function qMore(){qSheet(`<h2>Ajouter autre chose</h2><div class=ql><button data-px=-1><b>Ligne vide</b><small>Écris le nom et le prix toi-même</small></button>${QT.products.map((p,i)=>`<button data-px=${i}>${esc(p.name)}${p.price?`<small>${m2(p.price)}</small>`:''}</button>`).join('')}</div>`);
+ panel.onclick=e=>{const b=e.target.closest('[data-px]');if(!b)return;const p=QT.products[b.dataset.px];close();qChg();
+  qAdd(p?{id:'p'+p.id,name:p.name,noTpl:true,lines:[{name:p.name,description:p.description,qty:1,price:p.price,prod:p.id}]}:{id:'l'+nid(),name:'Ligne ajoutée',noTpl:true,free:true,lines:[{name:'',description:'',qty:1,price:''}]});qDraw()}}
+
+/* 3. le toit : jamais deviné */
+async function qLocate(){const p=Q.prop,me=Q;if(Q.place&&!p)return qMeasure({placeId:Q.place});
+ Q.busy=true;Q.cand=null;qRoof();
+ try{const r=await qCall('quoteFind',{street:p.street,city:p.city,postal:p.postal,session:Q.sess});if(Q!==me||Q.prop!==p)return;
+  if(r.exact)return qMeasure({placeId:r.exact.id});Q.busy=false;Q.cand=r}
+ catch(e){if(Q!==me)return;Q.busy=false;Q.manual=true;Q.warn='Google répond pas ('+qErr(e)+').'}
+ if($('#qR')&&qRoofSel())qRoof()}
+async function qMeasure(d){const me=Q,prev=Q.roof&&Q.roof.mid;Object.assign(Q,qR0(),{busy:true});const tk=me.tk=(me.tk||0)+1;qRoof();if($('#qB'))qRight();
+ const dead=()=>Q!==me||me.tk!==tk||!qRoofSel();
+ try{const r=await qCall('quoteRoof',{...d,prev,session:Q.sess,street:Q.prop?Q.prop.street:(Q.addr||{}).street,postal:Q.prop?Q.prop.postal:''});if(dead())return;Q.sess=qSess();
+  if(!r.found){Q.manual=true;Q.warn=r.vague?'Google trouve pas ce numéro de porte exact.':'Google a pas de mesure pour cette maison.'}
   else{Q.roof=r;Q.sqft=r.sqft;for(const g of QC.groups){let o=null;if(g.auto==='pitch')o=g.options.find(x=>x.max!=null&&r.pitch<x.max)||g.options[g.options.length-1];if(g.auto==='floors'&&r.floors)o=g.options[Math.min(g.options.length,r.floors)-1];if(o){Q.ch[g.id]=o.id;Q.auto[g.id]=o.id}}}
- }catch(e){if(Q!==me)return;console.error(e);Q.manual=true;Q.warn='La mesure a planté ('+qErr(e)+'). Réessaie, ou entre la superficie à la main.'}
+ }catch(e){if(dead())return;console.error(e);Q.manual=true;Q.warn='La mesure a planté ('+qErr(e)+').'}
  Q.busy=false;if(view==='quote')qDraw()}
-function qRoof(){const r=Q.roof,w=r?[...r.warn]:[Q.warn];
- $('#qR').innerHTML=`<div class=k>${r&&r.img?`<div class="qp${Q.pick?' pick':''}" id=qP><img src="${r.img}" alt="Vue aérienne, toit détouré">${r.segs.map((s,i)=>s.x==null||s.x<.02||s.x>.98||s.y<.02||s.y>.98?'':`<button class="pan${Q.off.has(i)?' off':''}" data-pan=${i} style="left:${s.x*100}%;top:${s.y*100}%" aria-label="Pan ${i+1}, ${s.sqft} pi²">${nf(s.sqft)}</button>`).join('')}</div>
+function qRoof(){const B=$('#qR');if(!B)return;const r=Q.roof,w=r?r.warn:[Q.warn];
+ if(Q.busy){B.innerHTML='<div class=k><div class=spin>Mesure du toit en cours…</div></div>';return}
+ if(Q.cand){const c=Q.cand;B.innerHTML=`<div class=k><div class=qh><span>C’est laquelle ?</span></div><p class=hint style="margin-top:0">${c.why==='city'?`La ville est pas inscrite dans Jobber pour « ${esc(Q.prop.street)} ».`:c.why==='incomplete'?'L’adresse dans Jobber a pas de numéro de porte.':`« ${esc(qStreet())} » est pas clair pour Google.`} Je devine pas : choisis la bonne.</p><div class=ql>${c.list.map((x,i)=>`<button data-ca=${i}>${esc(x.text)}</button>`).join('')}</div><button class=more id=qAx2>Chercher une autre adresse</button><button class=more id=qMan>Entrer les pi² à la main</button></div>`;
+  B.onclick=e=>{const b=e.target.closest('[data-ca]');if(b)qMeasure({placeId:c.list[b.dataset.ca].id});else if(e.target.id==='qMan'){Q.cand=null;Q.manual=true;Q.warn='';qDraw()}};return}
+ if(!r&&!Q.manual){B.innerHTML='';return}
+ B.innerHTML=`<div class=k id=qRk><div class=qh><span>Toiture</span>${r&&r.addr?`<small style="color:var(--mute);font-weight:600;text-align:right">${esc(r.addr.street)}, ${esc(r.addr.city)}</small>`:''}</div>${r&&r.img?`<div class="qp${Q.pick?' pick':''}" id=qP><img src="${r.img}" alt="Vue aérienne, toit détouré">${r.segs.map((s,i)=>s.x==null||s.x<.02||s.x>.98||s.y<.02||s.y>.98?'':`<button class="pan${Q.off.has(i)?' off':''}" data-pan=${i} style="left:${s.x*100}%;top:${s.y*100}%" aria-label="Pan ${i+1}, ${s.sqft} pi²">${nf(s.sqft)}</button>`).join('')}</div>
   <div class=qh style="margin:6px 0 0;font-weight:600;font-size:13px;color:var(--mute)"><span>${Q.pick?'Touche la bonne maison sur la photo':'Touche un pan pour l’enlever'} · Google ${esc(r.date||'')}</span><button id=qPk>${Q.pick?'Annuler':'Mauvaise maison ?'}</button></div>`:''}
   <div class=sq><input id=qSq inputmode=numeric aria-label="Superficie en pieds carrés" value="${Q.sqft||''}" placeholder="0"><b>pi² de toit</b></div>
   ${r?`<p class=hint>Pente moyenne ${r.pitch}° · ${r.segs.length} pans${r.sqft2?` · 2e mesure : ${nf(r.sqft2)} pi²`:''}</p>`:''}
-  ${Q.edited?'<div class=wrn>Superficie corrigée à la main.</div>':r&&r.sure?'<div class=okb>✓ Les 2 mesures concordent. Jette un œil au contour bleu.</div>':w.filter(Boolean).map(x=>`<div class=wrn>${esc(x)}</div>`).join('')}</div>`;
- const q=$('#qSq');q.oninput=()=>{Q.sqft=+q.value.replace(/\D/g,'')||0;Q.edited=!!r&&Q.sqft!==r.sqft;qTot()};
+  ${Q.manual?`<div class=wrn>${esc(Q.warn)} Entre la superficie mesurée à la main.</div>`:w.map(x=>`<div class=wrn>${esc(x)}</div>`).join('')||'<div class=okb>✓ Les 2 mesures concordent.</div>'}
+  <div id=qOkB></div></div>`;
+ const okb=()=>{$('#qOkB').innerHTML=Q.ok?'<div class=okb>✓ Toit confirmé</div>':`<button class=qok id=qOk ${Q.sqft>=100?'':'disabled'}>${Q.manual?'Confirmer ma mesure':'✓ C’est le bon toit, au complet'}</button>${Q.manual?'':'<p class=hint>Le contour bleu doit couvrir tout le toit de ton client, et rien du voisin.</p>'}`;const k=$('#qOk');if(k)k.onclick=()=>{Q.ok=true;okb();qTot()}};okb();
+ const q=$('#qSq');q.oninput=()=>{Q.sqft=+q.value.replace(/\D/g,'')||0;Q.manual=!r||Q.sqft!==r.sqft;if(r&&Q.manual)Q.warn='Chiffre changé à la main.';Q.off.clear();Q.ok=false;okb();qTot()};
  const pk=$('#qPk');if(pk)pk.onclick=()=>{Q.pick=!Q.pick;qRoof()};
  const P=$('#qP');if(P)P.onclick=e=>{if(Q.pick){const b=P.getBoundingClientRect(),x=(e.clientX-b.left)/b.width,y=(e.clientY-b.top)/b.height,k=r.box;if(!k)return;const dx=(x-k.cx)*k.m,dy=(k.cy-y)*k.m;qMeasure({lat:k.lat+dy/111320,lng:k.lng+dx/(111320*Math.cos(k.lat*Math.PI/180))});return}
-  const a=e.target.closest('[data-pan]');if(a){const i=+a.dataset.pan;Q.off.has(i)?Q.off.delete(i):Q.off.add(i);Q.sqft=Math.max(0,r.sqft-[...Q.off].reduce((t,k)=>t+r.segs[k].sqft,0));Q.edited=Q.off.size>0;qRoof();qTot()}}}
-function qRight(){const c=Q.client;
- $('#qB').innerHTML=QC.groups.map(g=>`<div class=k><div class=qh><span>${esc(g.name)}</span>${Q.auto[g.id]&&Q.auto[g.id]===Q.ch[g.id]?'<small style="color:var(--mute);font-weight:600">détecté automatiquement</small>':''}</div><div class=qo>${g.options.map((o,i)=>`<button data-qc="${esc(g.id)}|${esc(o.id)}" aria-pressed="${(Q.ch[g.id]||g.options[0].id)===o.id}">${esc(o.label)}<small>${o.pct?pcf(o.pct):'inclus'}</small></button>`).join('')}</div></div>`).join('')+
- `<div class=k><div class=qh><span>Client</span>${c.id?'<button id=qCx>Changer</button>':''}</div>${c.id?`<b>${esc(c.name)}</b><p class=hint>Déjà dans Jobber${c.phone?' · '+esc(c.phone):''}</p>`:`
-  <input class=in id=qCq autocomplete=off placeholder="Chercher dans Jobber (nom, téléphone)"><div class=ql id=qCl></div>
-  <p class=fl>Ou nouveau client</p><div class=row><input class=in data-cf=first placeholder="Prénom" autocomplete=off value="${esc(c.first||'')}"><input class=in data-cf=last placeholder="Nom" autocomplete=off value="${esc(c.last||'')}"></div>
-  <div class=row style="margin-top:8px"><input class=in data-cf=phone type=tel placeholder="Téléphone" autocomplete=off value="${esc(c.phone||'')}"><input class=in data-cf=email type=email placeholder="Courriel" autocomplete=off value="${esc(c.email||'')}"></div>`}</div>
- <div class=k><div id=qT></div><button class=qgo id=qGo>Créer dans Jobber</button><p class=hint id=qEr></p></div>`;
- $('#qB').onclick=e=>{const b=e.target.closest('[data-qc]');if(b){const[g,o]=b.dataset.qc.split('|');Q.ch[g]=o;qKeep()}if(e.target.closest('#qCx')){Q.client={};qKeep()}};
- document.querySelectorAll('[data-cf]').forEach(i=>i.oninput=()=>{c[i.dataset.cf]=i.value});
- const cq=$('#qCq');if(cq){let t,n=0;cq.oninput=()=>{clearTimeout(t);const v=cq.value.trim(),k=++n;if(v.length<2){$('#qCl').innerHTML='';return}t=setTimeout(async()=>{try{const r=await qCall('quoteClients',{q:v});if(k!==n||!$('#qCl'))return;$('#qCl').innerHTML=r.list.map((x,i)=>`<button data-ci=${i}>${esc(x.name)}<small>${esc([x.phone,(x.props[0]||{}).street].filter(Boolean).join(' · '))}</small></button>`).join('')||'<p class=hint>Aucun client trouvé.</p>';$('#qCl').onclick=e=>{const b=e.target.closest('[data-ci]');if(b){const x=r.list[b.dataset.ci];Q.client={id:x.id,name:x.name,phone:x.phone,email:x.email};qKeep()}}}catch(e){if($('#qCl'))$('#qCl').innerHTML=`<p class=wrn>${esc(qErr(e))}</p>`}},300)}}
- $('#qGo').onclick=qSend;qTot()}
-const qKeep=()=>{const y=$('#qv').scrollTop;qRight();$('#qv').scrollTop=y};
-function qTot(){const T=$('#qT');if(!T)return;const p=qPrice(QC,Q.sqft,Q.ch),ov=+Q.override>0?c2(+Q.override):0,sub=ov||p.subtotal,tax=c2(sub*.14975);Q.total=c2(sub+tax);
- T.innerHTML=`<div class=qt><div><span>${nf(Q.sqft)} pi² × ${m2(QC.rate)}</span><span>${m2(p.base)}</span></div>${p.lines.filter(l=>l.pct).map(l=>`<div><span>${esc(l.group)} : ${esc(l.label)} (${pcf(l.pct)})</span><span>${m2(l.amount)}</span></div>`).join('')}
- ${p.minApplied&&!ov?`<div><span>Prix minimum appliqué</span><span>${m2(p.subtotal)}</span></div>`:''}<div style="font-weight:700"><span>Sous-total${ov?' (ajusté)':''}</span><span><button id=qOv style="text-decoration:underline dotted;font-weight:700;min-height:32px">${m2(sub)}</button></span></div><div style="color:var(--mute)"><span>TPS + TVQ</span><span>${m2(tax)}</span></div><div class=tot><span>Total</span><span>${m2(Q.total)}</span></div></div>`;
- $('#qGo').disabled=!(Q.sqft>=100);
- $('#qOv').onclick=()=>{qSheet(`<h2>Ajuster le prix</h2><p class=hint>Avant taxes. Laisse vide pour revenir au prix calculé (${m2(p.subtotal)}).</p><form id=ovF><input class="in big" name=v inputmode=decimal value="${ov||''}" placeholder="${p.subtotal}" style="margin-top:10px;width:100%"><div class=acts><button class="btn pri">OK</button></div></form>`);$('#ovF').onsubmit=e=>{e.preventDefault();Q.override=parseFloat(new FormData(e.target).get('v').replace(/\s/g,'').replace(',','.'))||0;close();qTot()}}}
+  const a=e.target.closest('[data-pan]');if(a){const i=+a.dataset.pan;Q.off.has(i)?Q.off.delete(i):Q.off.add(i);Q.sqft=Math.max(0,r.sqft-[...Q.off].reduce((t,k)=>t+r.segs[k].sqft,0));Q.manual=Q.ok=false;qRoof();qTot()}}}
+
+/* 4. les prix */
+function qRight(){const B=$('#qB');if(!B)return;const rs=qRoofSel(),showR=rs&&!Q.busy&&!Q.cand;
+ B.innerHTML=(showR?QC.groups.map(g=>`<div class=k><div class=qh><span>${esc(g.name)}</span>${Q.auto[g.id]&&Q.auto[g.id]===Q.ch[g.id]?'<small style="color:var(--mute);font-weight:600">détecté automatiquement</small>':''}</div><div class=qo>${g.options.map(o=>`<button data-qc="${esc(g.id)}|${esc(o.id)}" aria-pressed="${(Q.ch[g.id]||g.options[0].id)===o.id}">${esc(o.label)}<small>${o.pct?pcf(o.pct):'inclus'}</small></button>`).join('')}</div></div>`).join(''):'')+
+ Q.sel.map((s,i)=>`<div class=k><div class=qh><span>${esc(s.name)}</span>${s.roof?`<button id=qCfgB>Mes prix</button>`:`<button data-sv="${esc(s.id)}">Enlever</button>`}</div>${s.roof?'<div id=qRp></div>':''}${s.lines.map((l,k)=>s.roof&&!k||l.textOnly?'':`<div class=ln>${k||!s.lines[0].name||/^l/.test(s.id)?`<input class="in nm" data-l="${i}|${k}|name" value="${esc(l.name)}" placeholder="Description de la ligne" aria-label="Nom de la ligne">`:s.lines.length>1||l.name!==s.name?`<b class=nm>${esc(l.name)}</b>`:''}
+  <input class="in qy" data-l="${i}|${k}|qty" inputmode=decimal value="${String(l.qty).replace('.',',')}" aria-label="Quantité"><span>×</span><div class=pr><input class=in data-l="${i}|${k}|price" inputmode=decimal value="${String(l.price).replace('.',',')}" placeholder="0" aria-label="Prix avant taxes"></div>
+  <button class=op data-lo="${i}|${k}" aria-pressed=${!!l.optional}>Option</button>${k?`<button class=x data-lx="${i}|${k}" aria-label="Enlever la ligne">✕</button>`:''}</div>`).join('')}<button class=more data-la=${i}>+ Ajouter une ligne</button></div>`).join('')+
+ `<div class=k><div id=qT></div><div id=qDp></div><button class=btn id=qMc style="width:100%;margin-top:12px">Voir le message et le contrat</button><div id=qNc></div><button class=qgo id=qGo>Créer dans Jobber</button><p class=hint id=qEr role=alert style="color:var(--late);font-weight:700;font-size:14.5px"></p></div>`;
+ B.oninput=e=>{const d=e.target.dataset.l;if(!d)return;const[i,k,f]=d.split('|');Q.sel[i].lines[k][f]=f==='name'?e.target.value:f==='qty'?qN(e.target.value):e.target.value===''?'':qN(e.target.value);qTot()};
+ B.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+  if(d.qc){const[g,o]=d.qc.split('|');Q.ch[g]=o;qDraw()}
+  else if(d.lo){const[i,k]=d.lo.split('|'),l=Q.sel[i].lines[k];l.optional=!l.optional;b.setAttribute('aria-pressed',l.optional);qTot()}
+  else if(d.lx){const[i,k]=d.lx.split('|');Q.sel[i].lines.splice(k,1);qDraw()}
+  else if(d.la){Q.sel[d.la].lines.push({name:'',description:'',qty:1,price:''});qDraw();const n=document.querySelectorAll(`[data-l^="${d.la}|"].nm`);if(n.length)n[n.length-1].focus()}
+  else if(d.dp){Q.dep=+d.dp;qTot()}
+  else if(b.id==='qMc')qTxt();else if(b.id==='qGo')qSend()};
+ qTot()}
+const qRoofP=()=>{const p=qPrice(QC,Q.sqft,Q.ch);return{p,sub:+Q.override>0?c2(+Q.override):p.subtotal}};
+const qAll=()=>Q.sel.flatMap(s=>s.lines.map((l,k)=>s.roof&&!k?{...l,roof:true,qty:1,price:qRoofP().sub}:l));
+const qDepAsk=()=>{const m=qCon().match(/d[ée]p[ôo]t de (\d+) ?%/i);return m?+m[1]:0};
+function qTot(){const T=$('#qT');if(!T)return;const rs=qRoofSel();
+ if(rs&&$('#qRp')){const{p,sub}=qRoofP(),ov=+Q.override>0;$('#qRp').innerHTML=Q.sqft>=100?`<div class=qt><div><span>${nf(Q.sqft)} pi² × ${m2(QC.rate)}</span><span>${m2(p.base)}</span></div>${p.lines.filter(l=>l.pct).map(l=>`<div><span>${esc(l.group)} : ${esc(l.label)} (${pcf(l.pct)})</span><span>${m2(l.amount)}</span></div>`).join('')}${p.minApplied&&!ov?`<div><span>Prix minimum appliqué</span><span>${m2(p.subtotal)}</span></div>`:''}<div style="font-weight:700"><span>Prix${ov?' (ajusté)':''}</span><span><button id=qOv style="text-decoration:underline dotted;font-weight:700;min-height:44px;margin:-8px 0">${m2(sub)}</button></span></div></div>`:'<p class=hint>Le prix apparaît dès que le toit est mesuré.</p>';
+  const o=$('#qOv');if(o)o.onclick=()=>{qSheet(`<h2>Ajuster le prix</h2><p class=hint>Avant taxes. Laisse vide pour revenir au prix calculé (${m2(p.subtotal)}).</p><form id=ovF><input class="in big" name=v inputmode=decimal value="${Q.override||''}" placeholder="${p.subtotal}" style="margin-top:10px;width:100%"><div class=acts><button class="btn pri">OK</button></div></form>`);$('#ovF').onsubmit=e=>{e.preventDefault();Q.override=qN(new FormData(e.target).get('v'));close();qTot()}}}
+ const L=qAll().filter(l=>!l.textOnly&&!(l.roof&&Q.sqft<100)),amt=l=>c2((+l.qty||0)*(+l.price||0)),sub=c2(L.filter(l=>!l.optional).reduce((t,l)=>t+amt(l),0)),op=c2(L.filter(l=>l.optional).reduce((t,l)=>t+amt(l),0)),tax=c2(sub*.14975);Q.total=c2(sub+tax);
+ T.innerHTML=`<div class=qt>${L.length>1?L.map(l=>`<div><span>${esc(l.name||'Ligne sans nom')}${l.optional?' (option)':''}</span><span>${m2(amt(l))}</span></div>`).join(''):''}<div style="font-weight:700"><span>Sous-total</span><span>${m2(sub)}</span></div><div style="color:var(--mute)"><span>TPS + TVQ</span><span>${m2(tax)}</span></div>${op?`<div style="color:var(--mute)"><span>Options en plus, au choix du client</span><span>${m2(op)}</span></div>`:''}<div class=tot><span>Total</span><span>${m2(Q.total)}</span></div></div>`;
+ const a=qDepAsk();$('#qDp').innerHTML=a?`<p class=fl>Dépôt demandé dans Jobber</p><div class=qo>${[0,a].map(v=>`<button data-dp=${v} aria-pressed=${(Q.dep||0)===v}>${v?v+' %':'Aucun'}</button>`).join('')}</div><p class=hint>Ton contrat parle d’un dépôt de ${a} %.</p>`:'';
+ const nc=Q.sel.filter(s=>!s.contract&&!s.roof);$('#qNc').innerHTML=nc.length?`<p class=hint>Pas de contrat dans Jobber pour : ${esc(nc.map(s=>s.name).join(', '))}.</p>`:''}
+
+/* 5. message + contrat, tels que dans tes templates */
+const qFirst=()=>{const c=Q.client;return (c.first||c.name||c.last||'').trim()};
+function qMsg(){if(Q.msg!=null)return Q.msg;const n=qFirst(),s=Q.sel,src=s.map(x=>x.message).filter(Boolean);
+ if(s.length===1&&!s[0].roof)return (s[0].message||'').replace(/\[NOM CLIENT\]/gi,n);
+ if(s.length===1&&s[0].message)return s[0].message.replace(/\[NOM CLIENT\]/gi,n);
+ const e=src.map(m=>m.indexOf('Cette soumission')>=0?m.slice(m.indexOf('Cette soumission')):'').find(Boolean)||QEND;
+ const dep=src.map(m=>(m.match(/^.*d[ée]p[ôo]t de \d+.*$/im)||[])[0]).filter(Boolean);
+ return `Bonjour ${n},\n\nMerci pour votre demande ! ${s.length===1?'Voici votre soumission pour le lavage de votre toiture.':'Voici votre soumission pour les services suivants :\n'+s.map(x=>'• '+(x.lines[0].name||x.name)).join('\n')}\n\n${dep.length?dep.join('\n')+'\n\n':''}${e}`}
+function qCon(){if(Q.con!=null)return Q.con;const c=Q.sel.map(s=>({n:s.name,t:s.contract||(s.roof?(QC.contract==null?QCON0:QC.contract):'')})).filter(x=>x.t);
+ return c.length===1?c[0].t:c.map(x=>x.t.trim().toLowerCase().startsWith('contrat')?x.t.trim():x.n.toUpperCase()+'\n'+x.t.trim()).join('\n\n')}
+function qTxt(){const m=qMsg(),c=qCon();qSheet(`<h2>Ce que le client va lire</h2><form id=txF><label class=fl for=txM>Message</label><textarea class=in id=txM rows=10 style="width:100%">${esc(m)}</textarea><label class=fl for=txC>Contrat</label><textarea class=in id=txC rows=14 style="width:100%">${esc(c)}</textarea><p class=hint>Les changements faits ici touchent seulement cette soumission.</p><div class=acts><button class="btn pri">OK</button></div></form>`);
+ $('#txF').onsubmit=e=>{e.preventDefault();const a=$('#txM').value,b=$('#txC').value;if(a!==m)Q.msg=a;if(b!==c)Q.con=b;close();qTot()}}
 function qSheet(h){panel.innerHTML=`<div class=grab></div><button type=button class=xb data-close aria-label="Fermer"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button>`+h;sheet.hidden=false}
-async function qSend(){const c=Q.client,er=$('#qEr'),a=Q.addr;er.textContent='';
- if(!c.id&&!(c.first||c.last||'').trim()){er.textContent='Ajoute le nom du client.';const f=$('[data-cf=first]');if(f)f.focus();return}
- if(!c.id&&!(c.phone||c.email||'').trim()){er.textContent='Ajoute un téléphone ou un courriel, sinon Jobber pourra pas lui envoyer.';return}
- if(!a||!a.street){er.textContent='Choisis l’adresse dans la liste (avec le numéro de porte).';return}
+
+/* 6. Jobber */
+async function qSend(){const c=Q.client,er=$('#qEr'),rs=qRoofSel(),no=(t,s)=>{er.textContent=t;const f=s&&$(s);if(f)f.scrollIntoView({block:'center',behavior:'smooth'})};er.textContent='';
+ if(!qHasAdr())return no('Ajoute l’adresse du client.','#qA');
+ if(rs&&(Q.busy||Q.cand||Q.sqft<100))return no('Le toit est pas encore mesuré.','#qR');
+ if(rs&&!Q.ok)return no('Confirme le toit sur la photo avant d’envoyer.','#qOkB');
+ for(let i=0;i<Q.sel.length;i++){const s=Q.sel[i];for(let k=0;k<s.lines.length;k++){const l=s.lines[k];if(s.roof&&!k||l.textOnly)continue;if(!String(l.name).trim())return no('Donne un nom à ta ligne.',`[data-l="${i}|${k}|name"]`);if(!(l.qty>0))return no('La quantité doit être plus grande que 0.',`[data-l="${i}|${k}|qty"]`);if(l.price==='')return no(`Mets un prix pour « ${l.name} ».`,`[data-l="${i}|${k}|price"]`)}}
+ if(!qAll().some(l=>+l.price>0))return no('La soumission est à 0 $.');
  const b=$('#qGo'),me=Q;b.disabled=true;b.textContent='Création dans Jobber…';
- try{const r=await qCall('quotePush',{qid:Q.qid,sqft:Q.sqft,measured:Q.roof?Q.roof.sqft:null,choices:Q.ch,override:Q.override||0,addr:a,client:c});me.res={...r,name:r.matched||c.name||[c.first,c.last].filter(Boolean).join(' ')};if(Q===me&&view==='quote')qDraw();toast('Soumission créée dans Jobber ✓')}
- catch(e){console.error(e);if($('#qGo')){b.disabled=false;b.textContent='Réessayer';$('#qEr').textContent=qErr(e)}}}
-const qDone=()=>{const r=Q.res;return `<div class=k><div class=okb style="margin:0 0 12px">✓ Soumission ${r.number?'#'+esc(r.number)+' ':''}prête dans Jobber</div><h2 style="margin:0">${esc(r.name)}</h2><p class=hint style="font-size:15px">${esc(Q.addr.street)}, ${esc(Q.addr.city)} · ${nf(Q.sqft)} pi²</p><div class=big style="border:0;margin:10px 0;font-size:40px;font-weight:800">${m2(r.total||Q.total)}</div>
+ const nm=Q.sel.map(s=>/^l/.test(s.id)?s.lines[0].name:s.name),title=nm.length>1?nm.map((x,i)=>i?x.replace(/^(Lavage|Application|Installation|Vidange)/,y=>y.toLowerCase()):x).join(', ').replace(/, ([^,]*)$/,' et $1'):nm[0];
+ const ds=s=>s.map(l=>({name:l.name,description:l.description,qty:l.qty,price:+l.price||0,optional:!!l.optional,textOnly:!!l.textOnly,prod:l.prod||null,roof:!!l.roof}));
+ const td=Q.sel.length===1&&Q.sel[0].deposit,a=qDepAsk(),dep=a&&Q.dep?{rate:Q.dep,type:'Percent'}:Q.dep==null&&td?td:null;
+ try{const r=await qCall('quotePush',{qid:Q.qid,title,client:{id:c.id||null,name:c.name||'',first:c.first||'',last:c.last||'',phone:c.phone||'',email:c.email||''},propertyId:Q.prop?Q.prop.id:null,addr:Q.addr,lines:ds(qAll()),message:qMsg(),contract:qCon(),deposit:dep,
+   roof:rs?{mid:Q.roof?Q.roof.mid:null,sqft:Q.sqft,off:[...Q.off],manual:Q.manual,ok:Q.ok,choices:Q.ch,override:Q.override||0}:null});
+  me.res={...r,title,name:r.matched||c.name||[c.first,c.last].filter(Boolean).join(' ')};if(Q===me&&view==='quote')qDraw();toast('Soumission créée dans Jobber ✓')}
+ catch(e){console.error(e);if($('#qGo')){$('#qGo').disabled=false;$('#qGo').textContent='Réessayer';$('#qEr').textContent=qErr(e)}}}
+const qDone=()=>{const r=Q.res;return `<div class=k><div class=okb style="margin:0 0 12px">✓ Soumission ${r.number?'#'+esc(r.number)+' ':''}prête dans Jobber</div><h2 style="margin:0">${esc(r.name)}</h2><p class=hint style="font-size:15px">${esc(r.title)}<br>${esc(qStreet())}${qRoofSel()?` · ${nf(Q.sqft)} pi²`:''}</p><div class=big style="border:0;margin:10px 0;font-size:40px;font-weight:800">${m2(r.total||Q.total)}</div>
  ${r.matched?`<div class=wrn>Ce téléphone ou courriel existait déjà : ajoutée au client ${esc(r.matched)}.</div>`:''}${r.mismatch?'<div class=wrn>Le total de Jobber diffère du calcul. Vérifie avant d’envoyer.</div>':''}
  <button class=qgo data-qopen="${esc(r.url||'')}">Ouvrir et envoyer au client</button><button class=btn id=qNx style="width:100%;margin-top:10px">Nouvelle soumission</button></div>`};
 // prix modifiables
@@ -715,22 +817,30 @@ function qCfgOpen(){const c=JSON.parse(JSON.stringify(QC));
  ${c.groups.map((g,i)=>`<div class=card style="margin-top:14px"><div class=cf style="margin:0;grid-template-columns:minmax(0,1fr) 40px"><input class=in data-g=${i} value="${esc(g.name)}" aria-label="Nom de la variable" style="font-weight:700"><button class=x data-gx=${i} aria-label="Supprimer la variable">✕</button></div>
   ${g.options.map((o,k)=>`<div class=cf><input class=in data-o="${i}|${k}|label" value="${esc(o.label)}" aria-label="Choix"><div class=pc><input class=in data-o="${i}|${k}|pct" inputmode=decimal value="${String(o.pct).replace('.',',')}" aria-label="Pourcentage"></div><button class=x data-ox="${i}|${k}" aria-label="Supprimer le choix">✕</button></div>${g.auto==='pitch'&&k<g.options.length-1?`<label class=hint style="display:flex;align-items:center;gap:8px">jusqu’à <input class=in data-o="${i}|${k}|max" inputmode=numeric value="${o.max}" style="width:70px;min-height:40px;text-align:center"> degrés</label>`:''}`).join('')}
   <button class=more data-oa=${i}>+ Ajouter un choix</button></div>`).join('')}
- <button class=btn id=gA style="width:100%;margin-top:12px">+ Ajouter une variable</button><div class=acts style="position:sticky;bottom:-16px;background:var(--card);padding:12px 0"><button class="btn pri" id=cS>Enregistrer</button></div>`)};
+ <button class=btn id=gA style="width:100%;margin-top:12px">+ Ajouter une variable</button><label><span class=fl>Contrat roofwash</span><textarea class=in data-k=contract rows=5 style="width:100%">${esc(c.contract==null?QCON0:c.contract)}</textarea></label><p class=hint>Utilisé tant que t’as pas de template « toiture » dans Jobber.</p><div class=acts style="position:sticky;bottom:-16px;background:var(--card);padding:12px 0"><button class="btn pri" id=cS>Enregistrer</button></div>`)};
  const num=v=>parseFloat(String(v).replace(/\s/g,'').replace(',','.'))||0,re=()=>{const y=panel.scrollTop;draw();panel.scrollTop=y};draw();
- panel.oninput=e=>{const d=e.target.dataset;if(!d)return;if(d.k)c[d.k]=num(e.target.value);if(d.g)c.groups[d.g].name=e.target.value;if(d.o){const[i,k,f]=d.o.split('|');c.groups[i].options[k][f]=f==='label'?e.target.value:num(e.target.value)}};
+ panel.oninput=e=>{const d=e.target.dataset;if(!d)return;if(d.k)c[d.k]=d.k==='contract'?e.target.value:num(e.target.value);if(d.g)c.groups[d.g].name=e.target.value;if(d.o){const[i,k,f]=d.o.split('|');c.groups[i].options[k][f]=f==='label'?e.target.value:num(e.target.value)}};
  panel.onclick=async e=>{const t=e.target.closest('button');if(!t)return;const d=t.dataset;
   if(d.ox){const[i,k]=d.ox.split('|');if(c.groups[i].options.length<2){toast('Garde au moins un choix');return}c.groups[i].options.splice(k,1);re()}
   else if(d.gx){if(t.dataset.ok){c.groups.splice(d.gx,1);re()}else{t.dataset.ok=1;t.textContent='Sûr ?';t.style.fontSize='12px'}}
   else if(d.oa){c.groups[d.oa].options.push({id:'o'+nid(),label:'Nouveau choix',pct:0});re()}
   else if(t.id==='gA'){c.groups.push({id:'g'+nid(),name:'Nouvelle variable',options:[{id:'o'+nid(),label:'Non',pct:0},{id:'o'+nid(),label:'Oui',pct:10}]});re()}
   else if(t.id==='cS'){if(!(c.rate>0)){toast('Le prix au pi² doit être plus grand que 0');return}t.disabled=true;
-   try{if(FB)await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','quoteCfg'),c);else lsSet('ald-qcfg',JSON.stringify(c));QC=c;close();toast('Prix enregistrés ✓');if($('#qT'))qKeep()}catch(x){console.error(x);t.disabled=false;toast('Pas sauvegardé — vérifie ta connexion')}}}}
+   try{if(FB)await FB.fs.setDoc(FB.fs.doc(FB.db,'meta','quoteCfg'),c);else lsSet('ald-qcfg',JSON.stringify(c));QC=c;close();toast('Prix enregistrés ✓');if($('#qT'))qDraw()}catch(x){console.error(x);t.disabled=false;toast('Pas sauvegardé — vérifie ta connexion')}}}}
 document.addEventListener('click',e=>{const o=e.target.closest('[data-qopen]');if(o){if(/^https:\/\/[a-z0-9.-]*getjobber\.com\//i.test(o.dataset.qopen))location.href=o.dataset.qopen;else toast('Aperçu : dans la vraie app, ça ouvre Jobber');return}
- if(e.target.closest('#qCfgB'))qCfgOpen();if(e.target.closest('#qNx')){Q=qNew();qMount()}});
-// aperçu sans connexion : maison inventée
-function qDemo(n,d){const W=ms=>new Promise(r=>setTimeout(r,ms));
+ const q=x=>e.target.closest(x);
+ if(q('#qCfgB'))qCfgOpen();else if(q('#qNx')||q('#qCx')){Q=qNew();qMount()}
+ else if(q('#qAx')||q('#qAx2')){Object.assign(Q,qR0(),{prop:null,addr:null,place:null,tk:(Q.tk||0)+1});qDraw();$('#qv').scrollTop=0}
+ else if(q('[data-pi]')){Q.prop=Q.client.props.filter(p=>p.street)[q('[data-pi]').dataset.pi];Q.addr=Q.place=null;qDraw();if(qRoofSel())qLocate()}
+ else if(q('[data-sv]'))qTog(q('[data-sv]').dataset.sv);else if(q('#qMo'))qMore();else if(q('[data-qt]')){QT=null;qDraw();qTpl(true)}});
+// aperçu sans connexion : clients et maison inventés
+function qDemo(n,d){const W=ms=>new Promise(r=>setTimeout(r,ms)),DM=(x,nom)=>`Bonjour${nom?' [NOM CLIENT]':''},\n\nMerci pour votre demande ! Voici votre soumission pour ${x}.\n\n${QEND}`,DC='Soumission valide 30 jours. Aucun travail effectué sans approbation du client.';
  if(n==='quoteAddr')return W(150).then(()=>({list:[{id:'d1',text:d.q.trim()+' (adresse d’exemple), Vaudreuil-Dorion, QC'}]}));
- if(n==='quoteClients')return W(150).then(()=>({list:[{id:'c1',name:'Client exemple',phone:'514-555-0142',props:[{street:'12 rue Exemple'}]}]}));
+ if(n==='quoteFind')return W(150).then(()=>d.placeId?{addr:{street:'125 rue Exemple',city:'Vaudreuil-Dorion',province:'Québec',postal:'J7V 0A0'}}:d.city?{exact:{id:'d1'},list:[]}:{exact:null,why:'city',list:[{id:'d1',text:d.street+', Vaudreuil-Dorion, QC'},{id:'d2',text:d.street+', Saint-Lazare, QC'}]});
+ if(n==='quoteClients')return W(150).then(()=>({list:[{id:'c1',name:'Marie Exemple',first:'Marie',phone:'514-555-0142',props:[{id:'p1',street:'125 rue Exemple',city:'Vaudreuil-Dorion'}]},{id:'c2',name:'Jean Sans-Ville',first:'Jean',phone:'514-555-0177',props:[{id:'p2',street:'48 rue Modèle',city:''}]},{id:'c3',name:'Gestion Exemple inc.',phone:'514-555-0199',props:[{id:'p3',street:'10 av Fictive',city:'Hudson'},{id:'p4',street:'22 ch Inventé',city:'Rigaud'}]}]}));
+ if(n==='quoteTpl')return W(300).then(()=>{const t=(name,price,x,c,dm)=>({id:'t'+name.length+price,name,message:x?DM(x,dm):'',contract:c||DC,lines:[{name,description:'',qty:1,price}]});return{services:[{id:'toiture',name:'Lavage de toiture',roof:true,noTpl:true,message:'',contract:'',lines:[{name:'Lavage de toiture',description:'',qty:1,price:0}]},
+  t('Application de sable polymère',600,'l’application de sable polymère',DC+' Un dépôt de 50 % est exigé avant le début des travaux.',1),t('Installation de lumières de Noël personnalisées','', '','Contrat d’installation de lumières de Noël\n\n(ton contrat complet de Jobber apparaît ici)'),t('Lavage à pression — pavé uni',900,'le lavage à pression de votre pavé uni','',1),t('Lavage de moustiquaires',95,'le lavage de vos moustiquaires','',1),t('Lavage de revêtement extérieur',800,'le lavage de votre revêtement extérieur'),t('Lavage de soffites et extérieur des gouttières',195,'le lavage de vos soffites','',1),t('Lavage de vitres — extérieur',250,'le lavage de vitres extérieur'),t('Lavage de vitres — intérieur',185,'le lavage de vitres intérieur'),t('Vidange de gouttières',250,'la vidange de vos gouttières')],
+  products:[{id:'x1',name:'Lavage à pression',price:532,description:''},{id:'x2',name:'Installation de protège-gouttières',price:0,description:''}]}});
  if(n==='quotePush')return W(900).then(()=>({number:'0000',url:'',total:0}));
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#6f8f58"/><path d="M0 340L400 300V400H0z" fill="#77797b"/><path d="M262 250l62-8 10 72-60 8z" fill="#a9a69e"/><circle cx="62" cy="84" r="40" fill="#3f6338"/><circle cx="346" cy="70" r="46" fill="#466c3d"/><circle cx="52" cy="238" r="26" fill="#4d7542"/><g stroke="#0002"><path d="M88 128L270 104 284 184 102 208z" fill="#5d5a57"/><path d="M102 208L284 184 296 262 114 286z" fill="#79756f"/><path d="M284 184L270 104 250 145z" fill="#6a6661"/><path d="M204 200l74-10 12 74-74 10z" fill="#686460"/><path d="M241 195l11 75" stroke="#3a3835" stroke-width="3"/></g><path d="M88 128L270 104 296 262 114 286z" fill="none" stroke="#22e0ff" stroke-width="4"/></svg>`;
  return W(900).then(()=>({addr:{street:'125 rue Exemple',city:'Vaudreuil-Dorion',province:'Québec',postal:'J7V 0A0'},found:true,sqft:2480,sqft2:2431,pitch:26,floors:2,segs:[{sqft:1130,pitch:26,x:.45,y:.36},{sqft:790,pitch:26,x:.38,y:.6},{sqft:280,pitch:28,x:.58,y:.6},{sqft:280,pitch:28,x:.68,y:.57}],img:'data:image/svg+xml,'+encodeURIComponent(svg),box:{lat:45.4,lng:-74,cx:.48,cy:.48,m:44},date:'exemple',sure:true,warn:[]}))}

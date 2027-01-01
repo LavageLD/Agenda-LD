@@ -44,12 +44,12 @@ function fromInsights(j) {
   return { m2, ratio, pitch, groundM2: b.groundAreaMeters2 || w.groundAreaMeters2 || 0, segs: segs.map(s => ({ ...s, m2: sumM2 ? s.m2 / sumM2 * m2 : 0 })) };
 }
 // 2e mesure, indépendante : on additionne la surface inclinée pixel par pixel (masque + hauteurs)
-function fromRaster({ mask, dsm, w, h, px, cx, cy }) {
+function fromRaster({ mask, dsm, w, h, px, cx, cy, tx, ty }) {
   // bâtiment = morceau du masque le plus proche du centre
   let seed = -1, best = Infinity;
   for (let i = 0; i < w * h; i++) if (mask[i] > 0) { const d = (i % w - cx) ** 2 + ((i / w | 0) - cy) ** 2; if (d < best) { best = d; seed = i; } }
   const own = new Uint8Array(w * h);
-  if (seed < 0) return { own, m2: 0, groundM2: 0, height: null, cut: false };
+  if (seed < 0) return { own, m2: 0, groundM2: 0, height: null, cut: false, dist: null };
   const q = [seed]; own[seed] = 1; let cut = false;
   for (let k = 0; k < q.length; k++) {
     const i = q[k], x = i % w, y = i / w | 0;
@@ -59,6 +59,9 @@ function fromRaster({ mask, dsm, w, h, px, cx, cy }) {
     if (y && mask[i - w] > 0 && !own[i - w]) { own[i - w] = 1; q.push(i - w); }
     if (y < h - 1 && mask[i + w] > 0 && !own[i + w]) { own[i + w] = 1; q.push(i + w); }
   }
+  // distance entre le point de l'adresse et le bâtiment mesuré
+  let dist = null;
+  if (tx != null) { let b = Infinity; for (const i of q) { const d = (i % w - tx) ** 2 + ((i / w | 0) - ty) ** 2; if (d < b) b = d; } dist = Math.max(0, Math.sqrt(b) - 1) * px; }
   const ok = v => Number.isFinite(v) && v > -1000, s = Math.max(1, Math.round(0.4 / px));
   let fs = 0, fn = 0; const roof = [], ground = [];
   for (const i of q) {
@@ -72,15 +75,18 @@ function fromRaster({ mask, dsm, w, h, px, cx, cy }) {
   for (let i = 0; i < w * h; i += 3) if (!(mask[i] > 0) && ok(dsm[i])) ground.push(dsm[i]);
   const pc = (arr, p) => arr.length ? arr.sort((a, b) => a - b)[Math.floor((arr.length - 1) * p)] : null;
   const groundM2 = q.length * px * px, lo = pc(roof, 0.1), g = pc(ground, 0.15);
-  return { own, groundM2, m2: groundM2 * (fn ? fs / fn : 1), height: lo != null && g != null ? lo - g : null, cut };
+  return { own, groundM2, m2: groundM2 * (fn ? fs / fn : 1), height: lo != null && g != null ? lo - g : null, cut, dist };
 }
 // verdict : est-ce qu'on peut se fier au chiffre?
 function verdict(a, r, meta) {
   const warn = []; const diff = r && r.m2 ? Math.abs(a.m2 - r.m2) / Math.max(a.m2, r.m2) : null;
   if (!r || !r.m2) warn.push('Une seule mesure disponible : valide avec la photo.');
-  else if (diff > 0.1) warn.push(`Les 2 mesures diffèrent de ${Math.round(diff * 100)} % : valide avec la photo.`);
+  else if (diff > 0.05) warn.push(`Les 2 mesures diffèrent de ${Math.round(diff * 100)} % : valide avec la photo.`);
   if (a.ratio > 1.15) warn.push('Une partie du toit est mal définie sur la photo de Google.');
   if (r && r.cut) warn.push('Le bâtiment dépasse de la photo (jumelé ou rangée?).');
+  if (r && r.dist > 4) warn.push(`Le toit mesuré est à ${Math.round(r.dist)} m du point de l’adresse : assure-toi que c’est la bonne maison.`);
+  if (a.m2 > 420) warn.push('Très grand toit : vérifie que le contour prend pas aussi le voisin (jumelé, rangée).');
+  for (const m of meta.extra || []) warn.push(m);
   if (meta.quality && meta.quality !== 'HIGH') warn.push('Photo aérienne de qualité moyenne.');
   if (meta.year && meta.nowYear - meta.year > 6) warn.push(`Photo de ${meta.year} : vérifie qu'il n'y a pas eu d'agrandissement.`);
   if (a.m2 && a.m2 < 40) warn.push('Toit très petit : c’est peut-être un cabanon. Touche la maison sur la photo.');
