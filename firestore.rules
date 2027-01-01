@@ -34,6 +34,9 @@ service cloud.firestore {
     match /meta/goals { allow read, write: if isOwner(); }
     match /meta/statsStatus { allow read: if isOwner(); }
     match /meta/statsPing { allow write: if isOwner(); }
+    // Soumissions : prix modifiables + historique (Danick + Louka)
+    match /meta/quoteCfg { allow read, write: if isOwner(); }
+    match /quotes/{id} { allow read: if isOwner(); }
     // Textos clients : Danick + Louka, et ceux qui ont textos: true
     function canSms() {
       return isOwner() || (signedIn()
