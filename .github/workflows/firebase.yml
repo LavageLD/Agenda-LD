@@ -26,4 +26,9 @@ jobs:
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Mesure de toiture (Google Solar + adresses)
+        run: |
+          gcloud services enable solar.googleapis.com places.googleapis.com --project agenda-ld-bfbd3
+          gcloud projects add-iam-policy-binding agenda-ld-bfbd3 --member=serviceAccount:964867571638-compute@developer.gserviceaccount.com --role=roles/serviceusage.serviceUsageConsumer --condition=None --quiet > /dev/null
       - run: npx -y firebase-tools@latest deploy --only functions,firestore --project agenda-ld-bfbd3 --non-interactive --force

@@ -149,7 +149,7 @@ exports.morning = onSchedule({ schedule: '0 7 * * *', timeZone: TZ }, async () =
 // =====================================================================
 const { onRequest } = require('firebase-functions/v2/https');
 const JCB = 'https://northamerica-northeast1-agenda-ld-bfbd3.cloudfunctions.net/jobberAuth';
-const JV = '2025-04-16';
+const JV = '2026-12-17';
 const jStatus = o => db.doc('meta/jobber').set({ ...o, at: Date.now() }, { merge: true });
 
 async function jToken(form) {
@@ -1181,3 +1181,9 @@ exports.mailMedia = onRequest({ maxInstances: 5, memory: '512MiB', timeoutSecond
     res.send(buf);
   } catch (e) { console.error('mailMedia', e.message); res.status(401).send('Connexion requise'); }
 });
+
+// =====================================================================
+// SOUMISSIONS — créateur de soumissions (roofwash) → Jobber
+// =====================================================================
+const Q = require('./quotes')({ db, admin, gql, jAccess });
+for (const k of ['quoteAddr', 'quoteFind', 'quoteTpl', 'quoteRoof', 'quoteClients', 'quotePush']) exports[k] = Q[k];
